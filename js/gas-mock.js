@@ -118,11 +118,12 @@
   function boot(code, store) {
     var env = makeServices(store);
     var names = Object.keys(env.services);
-    var factory = new Function(names.join(','), code + '\n;return { handle_: handle_, setup: setup };');
+    var factory = new Function(names.join(','), code + '\n;return { handle_: handle_, setup: setup, internal: { table_: table_, insert_: insert_, update_: update_, createUser_: createUser_ } };');
     var api = factory.apply(null, names.map(function (k) { return env.services[k]; }));
     return {
       handle_: function (req) { var r = api.handle_(req); env.save(); return r; },
       setup: function () { var r = api.setup(); env.save(); return r; },
+      internal: api.internal, save: env.save,
       state: env.state
     };
   }

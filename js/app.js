@@ -2,8 +2,8 @@
 'use strict';
 
 const CFG = window.APP_CONFIG;
-const TK = 'icubed_token';
-const DEMO = !CFG.API_URL;
+const DEMO = !CFG.API_URL || localStorage.getItem('icubed_mode') === 'demo';
+const TK = DEMO ? 'icubed_token_demo' : 'icubed_token';
 const PDF_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
 const XLSX_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 
@@ -50,10 +50,73 @@ function reasonText(b) { return b.reason === 'อื่นๆ' ? 'อื่น�
 function chip(st) { return `<span class="chip st-${st}">${esc(STATUS[st] ? STATUS[st].t : st)}</span>`; }
 function myUnitLabel() { return S.user.role === 'icu' ? unitName(S.user.unit) : S.user.unit; }
 
+/* ---------- การแจ้งเตือน (SweetAlert2: ป๊อปอัปกลางจอ + แจ้งเตือนมุมจอ) ---------- */
+const SW_BASE = { buttonsStyling: false, reverseButtons: true, showClass: { popup: 'swal2-show sw-in' },
+  customClass: { popup: 'sw-pop', confirmButton: 'btn primary', cancelButton: 'btn', denyButton: 'btn red' } };
 function toast(msg, type = '') {
+  if (window.Swal) {
+    return Swal.fire({ toast: true, position: 'top-end', icon: type === 'err' ? 'error' : type === 'ok' ? 'success' : type === 'warn' ? 'warning' : 'info',
+      title: msg, showConfirmButton: false, timer: type === 'err' ? 4500 : 3000, timerProgressBar: true, customClass: { popup: 'sw-toast' },
+      didOpen: t => { t.onmouseenter = Swal.stopTimer; t.onmouseleave = Swal.resumeTimer; } });
+  }
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show ' + type;
   clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', type === 'err' ? 4800 : 3000);
 }
+function swAlert(icon, title, html, opt = {}) {
+  if (!window.Swal) { toast(title, icon === 'error' ? 'err' : 'ok'); return Promise.resolve({ isConfirmed: true }); }
+  return Swal.fire(Object.assign({}, SW_BASE, { icon, title, html, confirmButtonText: 'ตกลง' }, opt));
+}
+async function swConfirm(title, html, okText = 'ยืนยัน', icon = 'question', danger = false) {
+  if (!window.Swal) return confirm(title);
+  const r = await Swal.fire(Object.assign({}, SW_BASE, { icon, title, html, showCancelButton: true, confirmButtonText: okText, cancelButtonText: 'ยกเลิก',
+    customClass: Object.assign({}, SW_BASE.customClass, { confirmButton: 'btn ' + (danger ? 'red' : 'primary') }) }));
+  return r.isConfirmed;
+}
+const swOpen = () => window.Swal && Swal.isVisible();
+
+/* ---------- พยาบาลการ์ตูน (SVG วาดเอง ขยับได้) ---------- */
+const NURSE_SVG = `<svg class="nurse" viewBox="0 0 240 300" role="img" aria-label="พยาบาลการ์ตูน">
+ <defs>
+  <linearGradient id="nDress" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+  <linearGradient id="nSkin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe4cf"/><stop offset="1" stop-color="#f7c7a3"/></linearGradient>
+  <linearGradient id="nCap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e2e8f0"/></linearGradient>
+ </defs>
+ <ellipse class="n-shadow" cx="120" cy="290" rx="62" ry="8" fill="rgba(2,6,23,.22)"/>
+ <g class="n-body">
+  <rect x="98" y="232" width="15" height="46" rx="7" fill="#f7c7a3"/><rect x="127" y="232" width="15" height="46" rx="7" fill="#f7c7a3"/>
+  <path d="M92 276h25v6a4 4 0 0 1-4 4H92a5 5 0 0 1 0-10z" fill="#fff" stroke="#cbd5e1"/><path d="M123 276h25a5 5 0 0 1 0 10h-21a4 4 0 0 1-4-4z" fill="#fff" stroke="#cbd5e1"/>
+  <g class="n-arm-l"><path d="M82 150 Q60 184 78 210" stroke="#14b8a6" stroke-width="19" stroke-linecap="round" fill="none"/>
+   <rect x="58" y="178" width="34" height="42" rx="5" fill="#fef3c7" stroke="#d97706" stroke-width="2.5" transform="rotate(-10 75 199)"/>
+   <rect x="68" y="174" width="14" height="7" rx="2" fill="#94a3b8" transform="rotate(-10 75 199)"/>
+   <path d="M66 192h18M66 199h18M66 206h12" stroke="#d97706" stroke-width="2" stroke-linecap="round" transform="rotate(-10 75 199)"/>
+   <circle cx="80" cy="211" r="8.5" fill="#f7c7a3"/></g>
+  <path d="M120 126C92 126 80 144 76 168L64 240Q120 254 176 240L164 168C160 144 148 126 120 126Z" fill="url(#nDress)"/>
+  <path d="M120 126C92 126 80 144 76 168L64 240Q120 254 176 240L164 168C160 144 148 126 120 126Z" fill="none" stroke="#0f766e" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M103 130 L120 154 L137 130" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="134" y="176" width="22" height="19" rx="4" fill="#fff" opacity=".95"/><path class="n-heart" d="M145 191c-6-4-8-7-8-9.5a3.5 3.5 0 0 1 8-1.5a3.5 3.5 0 0 1 8 1.5c0 2.5-2 5.5-8 9.5z" fill="#f43f5e"/>
+  <rect x="72" y="204" width="96" height="6" rx="3" fill="#0f766e" opacity=".35"/>
+  <path d="M104 134Q98 172 119 178Q138 172 136 134" fill="none" stroke="#334155" stroke-width="3"/>
+  <circle cx="119" cy="182" r="6.5" fill="#cbd5e1" stroke="#334155" stroke-width="2.5"/>
+  <g class="n-arm-r"><path d="M160 152Q188 130 194 100" stroke="#14b8a6" stroke-width="19" stroke-linecap="round" fill="none"/><circle cx="195" cy="92" r="10" fill="#f7c7a3"/>
+   <path d="M189 84v-9M195 82v-10M201 84v-8" stroke="#f7c7a3" stroke-width="5" stroke-linecap="round"/></g>
+  <rect x="111" y="110" width="18" height="22" rx="7" fill="#f7c7a3"/>
+  <g class="n-head">
+   <ellipse cx="120" cy="84" rx="45" ry="46" fill="#3f2b24"/>
+   <circle cx="78" cy="96" r="7" fill="#f7c7a3"/><circle cx="162" cy="96" r="7" fill="#f7c7a3"/>
+   <ellipse cx="120" cy="92" rx="37" ry="38" fill="url(#nSkin)"/>
+   <path d="M83 86Q88 52 121 52Q154 52 158 86Q148 66 128 70Q118 62 104 70Q92 74 83 86Z" fill="#3f2b24"/>
+   <g class="n-eyes"><ellipse cx="106" cy="96" rx="4.6" ry="5.8" fill="#1f2937"/><ellipse cx="134" cy="96" rx="4.6" ry="5.8" fill="#1f2937"/>
+    <circle cx="107.6" cy="94" r="1.6" fill="#fff"/><circle cx="135.6" cy="94" r="1.6" fill="#fff"/></g>
+   <path d="M99 86q7-4 13 0M128 86q7-4 13 0" stroke="#3f2b24" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+   <circle cx="97" cy="108" r="6.5" fill="#fb7185" opacity=".38"/><circle cx="143" cy="108" r="6.5" fill="#fb7185" opacity=".38"/>
+   <path d="M111 110Q120 120 129 110" stroke="#9f1239" stroke-width="3" fill="#fda4af" stroke-linecap="round"/>
+   <path d="M86 60Q120 38 154 60L150 68Q120 54 90 68Z" fill="url(#nCap)" stroke="#cbd5e1" stroke-width="1.5"/>
+   <path d="M99 58L103 32Q120 25 137 32L141 58Q120 49 99 58Z" fill="url(#nCap)" stroke="#cbd5e1" stroke-width="1.5"/>
+   <path d="M120 35v13M113.5 41.5h13" stroke="#ef4444" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+ </g>
+</svg>`;
+
 function loading(on) { $('#loader').classList.toggle('hidden', !on); }
 
 function openModal(html, wide) {
@@ -64,8 +127,8 @@ function openModal(html, wide) {
   return box;
 }
 function closeModal() { $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
-$('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal' && !$('#modal').dataset.lock) closeModal(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').dataset.lock) closeModal(); });
+$('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal' && !swOpen() && !$('#modal').dataset.lock) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !swOpen() && !$('#modal').dataset.lock) closeModal(); });
 
 function loadScript(src) {
   return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('โหลดไลบรารีไม่สำเร็จ')); document.head.appendChild(s); });
@@ -116,14 +179,24 @@ function showLogin() {
 }
 $('#loginForm').addEventListener('submit', e => {
   e.preventDefault();
-  const f = e.target;
-  run(async () => {
-    const d = await call('login', { username: f.username.value.trim(), password: f.password.value });
-    localStorage.setItem(TK, d.token); f.password.value = '';
-    await afterLogin();
-  });
+  doLogin(e.target.username.value.trim(), e.target.password.value);
 });
-async function afterLogin() {
+async function doLogin(username, password) {
+  const card = $('#loginForm'), btn = $('.login-btn', card);
+  btn.disabled = true; $('.lb-t', btn).textContent = 'กำลังเข้าสู่ระบบ…';
+  try {
+    if (DEMO) await ensureDemoData();
+    const d = await call('login', { username, password });
+    localStorage.setItem(TK, d.token); card.password.value = '';
+    card.classList.add('leaving');
+    await new Promise(r => setTimeout(r, 420));
+    await afterLogin(true);
+  } catch (err) {
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+    swAlert('error', 'เข้าสู่ระบบไม่สำเร็จ', esc(err.message));
+  } finally { btn.disabled = false; $('.lb-t', btn).textContent = 'เข้าสู่ระบบ'; setTimeout(() => card.classList.remove('leaving'), 600); }
+}
+async function afterLogin(fresh) {
   const d = await call('init');
   Object.assign(S, { user: d.user, units: d.units, reasons: d.reasons, dischargeReasons: d.dischargeReasons, seenPending: null, seenMine: null,
     listF: null, dashF: null, repF: null, admTab: null, trackQ: '', pendingCount: 0 });
@@ -133,10 +206,14 @@ async function afterLogin() {
   buildNav();
   go(S.user.role === 'icu' ? 'list' : S.user.role === 'ward' ? 'track' : 'dashboard');
   if (d.user.mustChange) openChangePw(true);
+  else if (fresh) toast(`ยินดีต้อนรับ ${d.user.displayName} 👋`, 'ok');
   startTimer();
 }
 function forceLogout() { localStorage.removeItem(TK); S.user = null; closeModal(); showLogin(); }
-$('#logoutBtn').onclick = () => run(async () => { try { await call('logout', {}, { silent: true }); } catch (e) { } forceLogout(); });
+$('#logoutBtn').onclick = () => run(async () => {
+  if (!await swConfirm('ออกจากระบบ?', 'ต้องการออกจากระบบใช่หรือไม่', 'ออกจากระบบ', 'question')) return;
+  try { await call('logout', {}, { silent: true }); } catch (e) { } forceLogout(); toast('ออกจากระบบแล้ว', 'ok');
+});
 $('#pwBtn').onclick = () => openChangePw(false);
 $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
 
@@ -154,7 +231,7 @@ function openChangePw(force) {
   $('#pwForm', box).onsubmit = e => {
     e.preventDefault(); const f = e.target;
     if (f.n1.value !== f.n2.value) return toast('รหัสผ่านใหม่ไม่ตรงกัน', 'err');
-    run(async () => { await call('changePassword', { oldPassword: f.old.value, newPassword: f.n1.value }); $('#modal').dataset.lock = ''; closeModal(); toast('เปลี่ยนรหัสผ่านเรียบร้อย', 'ok'); });
+    run(async () => { await call('changePassword', { oldPassword: f.old.value, newPassword: f.n1.value }); $('#modal').dataset.lock = ''; closeModal(); swAlert('success', 'เปลี่ยนรหัสผ่านเรียบร้อย', 'ครั้งต่อไปใช้รหัสผ่านใหม่ในการเข้าสู่ระบบ'); });
   };
 }
 
@@ -237,12 +314,26 @@ function shade(hex, p) {
 }
 function chartBase() { if (!window.Chart) return false; Chart.defaults.font.family = 'Sarabun'; Chart.defaults.font.size = 13; Chart.defaults.color = '#475569'; return true; }
 
+function helloHTML(stats) {
+  const h = new Date().getHours(), greet = h < 12 ? 'สวัสดีตอนเช้าค่ะ' : h < 17 ? 'สวัสดีตอนบ่ายค่ะ' : 'สวัสดีตอนเย็นค่ะ';
+  return `<div class="hello rise"><div class="mini">${NURSE_SVG}</div>
+    <div><h2>${greet} ${esc(S.user.displayName)} 👋</h2><p>${new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${esc(ROLE_T[S.user.role])} ${esc(myUnitLabel())}</p></div>
+    ${stats ? `<div class="hs">${stats.map(([v, l]) => `<div><b data-count="${v}">0</b><small>${l}</small></div>`).join('')}</div>` : ''}</div>`;
+}
+function countUp(root = document) {
+  $$('[data-count]', root).forEach(el => {
+    const end = parseFloat(el.dataset.count) || 0, suf = el.dataset.suf || '', t0 = performance.now(), dur = 900;
+    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(end * e).toLocaleString('th-TH') + suf; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+const delay = i => `style="animation-delay:${(i * 0.06).toFixed(2)}s"`;
+
 async function pgDashboard() {
   S.dashF = S.dashF || { from: addDays(today(), -29), to: today(), unit: S.user.role === 'icu' ? S.user.unit : '' };
   const f = S.dashF;
-  main().innerHTML = `
-    <div class="page-head"><div><h2>แดชบอร์ดสรุปการจองเตียง ICU</h2><p class="muted">ข้อมูลภาพรวมทุกหน่วยงาน (ไม่แสดงชื่อผู้ป่วย)</p></div></div>
-    <div class="filters card">
+  main().innerHTML = `<div id="helloBox"></div>
+    <div class="filters card rise">
       <label class="fld"><span>ตั้งแต่วันที่</span><input type="date" id="dFrom" value="${f.from}"></label>
       <label class="fld"><span>ถึงวันที่</span><input type="date" id="dTo" value="${f.to}"></label>
       <label class="fld"><span>หน่วย ICU</span><select id="dUnit"><option value="">ทุกหน่วย</option>${S.units.map(u => `<option value="${u.code}" ${f.unit === u.code ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
@@ -261,49 +352,73 @@ async function pgDashboard() {
   const cnt = st => rows.filter(r => r.status === st).length;
   const okN = rows.filter(r => OK_STATUSES.includes(r.status)).length;
   const rejN = cnt('REJECTED'), canN = cnt('CANCELLED');
+  const pendNow = active.filter(r => r.status === 'PENDING' && (!f.unit || r.unit === f.unit)).length;
+  const accNow = active.filter(r => r.status === 'ACCEPTED' && (!f.unit || r.unit === f.unit)).length;
   const respT = avg(rows.filter(r => r.respondAt).map(r => hrs(r.createdAt, r.respondAt)));
   const waitT = avg(rows.filter(r => r.admitAt).map(r => hrs(r.createdAt, r.admitAt)));
   const totalCap = units.reduce((s, u) => s + u.capacity, 0), totalOcc = units.reduce((s, u) => s + u.occupied, 0);
-  const kpi = (cls, v, l, i, small) => `<div class="kpi ${cls}"><div class="v" ${small ? 'style="font-size:22px"' : ''}>${v}</div><div class="l">${l}</div><span class="i">${i}</span></div>`;
+  $('#helloBox').innerHTML = helloHTML([[totalCap - totalOcc, 'เตียงว่างขณะนี้'], [pendNow, 'รอตอบรับ'], [accNow, 'รอย้ายเข้า']]);
+  let i = 0;
+  const kpi = (cls, v, l, ic, suf = '', text) => `<div class="kpi ${cls} rise" ${delay(i++)}><div class="v">${text != null ? esc(text) : `<span data-count="${v}" data-suf="${suf}">0</span>`}</div><div class="l">${l}</div><span class="i">${ic}</span></div>`;
 
   $('#dash').innerHTML = `
     <div class="kpis">
       ${kpi('', rows.length, 'จองทั้งหมดในช่วงนี้', '📝')}
-      ${kpi('amber', active.filter(r => r.status === 'PENDING' && (!f.unit || r.unit === f.unit)).length, 'รอตอบรับ (ขณะนี้)', '⏳')}
-      ${kpi('blue', active.filter(r => r.status === 'ACCEPTED' && (!f.unit || r.unit === f.unit)).length, 'ตอบรับแล้ว รอย้าย', '🚑')}
+      ${kpi('amber', pendNow, 'รอตอบรับ (ขณะนี้)', '⏳')}
+      ${kpi('blue', accNow, 'ตอบรับแล้ว รอย้าย', '🚑')}
       ${kpi('green', okN, 'ตอบรับ / รับเข้า', '✅')}
       ${kpi('red', rejN, 'ไม่รับ', '⛔')}
       ${kpi('gray', canN, 'ยกเลิกโดยผู้จอง', '↩️')}
-      ${kpi('violet', pct(okN, okN + rejN) + '%', 'อัตราการตอบรับ', '📈')}
-      ${kpi('cyan', fmtDur(respT), 'เฉลี่ย จอง → ตอบกลับ', '⏱️', 1)}
-      ${kpi('cyan', fmtDur(waitT), 'เฉลี่ย จอง → ได้เตียง', '🛏️', 1)}
+      ${kpi('violet', pct(okN, okN + rejN), 'อัตราการตอบรับ', '📈', '%')}
+      ${kpi('cyan', 0, 'เฉลี่ย จอง → ตอบกลับ', '⏱️', '', fmtDur(respT))}
+      ${kpi('cyan', 0, 'เฉลี่ย จอง → ได้เตียง', '🛏️', '', fmtDur(waitT))}
     </div>
-    <div class="card" style="margin-bottom:18px">
-      <h3>สถานะเตียง ICU ขณะนี้ <small class="muted" style="font-weight:500">ใช้อยู่ ${totalOcc}/${totalCap} เตียง · ว่าง ${totalCap - totalOcc}</small></h3>
+    <div class="card rise" style="margin-bottom:18px">
+      <h3>สถานะเตียง ICU ขณะนี้ <small class="muted" style="font-weight:500">ใช้อยู่ ${totalOcc}/${totalCap} · ว่าง ${totalCap - totalOcc} เตียง</small></h3>
       ${bedBoard(units, active)}
     </div>
     <div class="grid g2" style="margin-bottom:18px">
-      <div class="card"><h3>จำนวนการจองแยกตามหน่วย ICU และสถานะ</h3><div class="chart-box"><canvas id="chUnit"></canvas></div></div>
-      <div class="card"><h3>เหตุผลการไม่รับ / ยกเลิก</h3><div class="chart-box"><canvas id="chReason"></canvas></div></div>
+      <div class="card rise"><h3>การจองแยกตามหน่วย ICU และสถานะ</h3><div class="chart-box"><canvas id="chUnit"></canvas></div></div>
+      <div class="card rise"><h3>เหตุผลการไม่รับ / ยกเลิก</h3><div class="chart-box"><canvas id="chReason"></canvas></div></div>
     </div>
-    <div class="card" style="margin-bottom:18px"><h3>แนวโน้มการจองรายวัน</h3><div class="chart-box" style="height:250px"><canvas id="chTrend"></canvas></div></div>
+    <div class="card rise" style="margin-bottom:18px"><h3>แนวโน้มการจองรายวัน</h3><div class="chart-box" style="height:260px"><canvas id="chTrend"></canvas></div></div>
+    <div class="grid g3" style="margin-bottom:18px">
+      <div class="card rise"><h3>ช่วงเวลาที่มีการจอง</h3><div class="chart-box"><canvas id="chHour"></canvas></div></div>
+      <div class="card rise"><h3>หน่วยงานที่ขอจองมากที่สุด</h3><div class="chart-box"><canvas id="chWard"></canvas></div></div>
+      <div class="card rise"><h3>เวลาเฉลี่ยรายหน่วย (ชั่วโมง)</h3><div class="chart-box"><canvas id="chResp"></canvas></div></div>
+    </div>
+    <div class="card rise" style="margin-bottom:18px"><h3>ความหนาแน่นการจอง (วันในสัปดาห์ × หน่วย ICU)</h3><div class="tbl-wrap">${heatmap(rows)}</div></div>
     <div class="grid g2">
-      <div class="card"><h3>สรุปรายหน่วย ICU</h3><div class="tbl-wrap">${unitTable(rows)}</div></div>
-      <div class="card"><h3>หน่วยงานที่ขอจองเตียง</h3><div class="tbl-wrap">${wardTable(rows)}</div></div>
+      <div class="card rise"><h3>สรุปรายหน่วย ICU</h3><div class="tbl-wrap">${unitTable(rows)}</div></div>
+      <div class="card rise"><h3>หน่วยงานที่ขอจองเตียง</h3><div class="tbl-wrap">${wardTable(rows)}</div></div>
     </div>`;
+  countUp(main());
   drawDashCharts(rows, f);
 }
 
 function bedBoard(units, active) {
-  return `<div class="beds">${units.map(u => {
-    const free = u.capacity - u.occupied, p = Math.min(100, pct(u.occupied, u.capacity));
+  return `<div class="beds">${units.map((u, i) => {
+    const free = Math.max(0, u.capacity - u.occupied), p = Math.min(100, pct(u.occupied, u.capacity));
     const pend = active.filter(r => r.unit === u.code && r.status === 'PENDING').length;
     const acc = active.filter(r => r.unit === u.code && r.status === 'ACCEPTED').length;
     const cls = free <= 0 ? 'full' : free <= 2 ? 'low' : 'ok';
-    return `<div class="bed ${cls}"><div class="top"><span class="name">${esc(u.name)}</span><span class="free ${cls}">ว่าง ${Math.max(0, free)}</span></div>
-      <div class="bar"><i style="width:${p}%;${p >= 100 ? 'background:linear-gradient(90deg,#f87171,#b91c1c)' : p >= 80 ? 'background:linear-gradient(90deg,#fcd34d,#d97706)' : ''}"></i></div>
-      <div class="meta"><span>ใช้ ${u.occupied}/${u.capacity}</span><span>รอตอบรับ ${pend} · รอย้าย ${acc}</span></div></div>`;
+    const col = cls === 'full' ? '#ef4444' : cls === 'low' ? '#f59e0b' : '#14b8a6';
+    return `<div class="bed ${cls} rise" ${delay(i)}><div class="ring" style="--p:${p};--c:${col}"><div><b>${free}</b><small>ว่าง</small></div></div>
+      <div class="bi"><div class="name">${esc(u.name)}</div><div class="occ">ใช้ ${u.occupied}/${u.capacity} เตียง · <b>${p}%</b></div>
+      <div class="meta"><span class="m-p">⏳ รอตอบรับ ${pend}</span><span class="m-a">🚑 รอย้าย ${acc}</span></div></div></div>`;
   }).join('')}</div>`;
+}
+
+function heatmap(rows) {
+  const days = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+  const units = S.units.filter(u => rows.some(r => r.unit === u.code));
+  if (!units.length) return '<div class="empty">ยังไม่มีข้อมูล</div>';
+  const m = {}; let max = 1;
+  rows.forEach(r => { const d = parseDT(r.createdAt); if (!d) return; const k = r.unit + '|' + ((d.getDay() + 6) % 7); m[k] = (m[k] || 0) + 1; max = Math.max(max, m[k]); });
+  return `<table class="heat"><tr><th></th>${days.map(d => `<th>${d}</th>`).join('')}<th>รวม</th></tr>${units.map(u => {
+    const vals = days.map((_, i) => m[u.code + '|' + i] || 0);
+    return `<tr><th>${esc(u.name)}</th>${vals.map(v => `<td><span style="--a:${(v / max).toFixed(2)}" class="${v / max > .55 ? 'hot' : ''}">${v || ''}</span></td>`).join('')}<td class="tot">${vals.reduce((a, b) => a + b, 0)}</td></tr>`;
+  }).join('')}</table>`;
 }
 
 function unitTable(rows) {
@@ -333,33 +448,60 @@ const PALETTE = ['#14b8a6', '#f59e0b', '#3b82f6', '#f43f5e', '#8b5cf6', '#22c55e
 
 function drawDashCharts(rows, f) {
   if (!chartBase()) return;
+  const narrow = window.innerWidth < 760;
+  const legend = (pos = 'bottom') => ({ position: narrow ? 'bottom' : pos, labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, padding: 12, font: { size: 12 } } });
+  const xTicks = { maxRotation: 0, autoSkip: true, autoSkipPadding: 12, font: { size: 12 } };
   const units = S.units.filter(u => !f.unit || u.code === f.unit);
   const cu = $('#chUnit').getContext('2d');
   S.charts.unit = new Chart(cu, {
     type: 'bar', plugins: [shadowPlugin],
-    data: { labels: units.map(u => u.name), datasets: Object.keys(STATUS).map(st => ({ label: STATUS[st].t, backgroundColor: grad(cu, STATUS[st].color), borderRadius: 7, borderSkipped: false, data: units.map(u => rows.filter(r => r.unit === u.code && r.status === st).length) })) },
-    options: { maintainAspectRatio: false, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } } } }
+    data: { labels: units.map(u => u.name), datasets: Object.keys(STATUS).map(st => ({ label: STATUS[st].t, backgroundColor: grad(cu, STATUS[st].color), borderRadius: 6, borderSkipped: false, maxBarThickness: 46, data: units.map(u => rows.filter(r => r.unit === u.code && r.status === st).length) })) },
+    options: { maintainAspectRatio: false, scales: { x: { stacked: true, grid: { display: false }, ticks: xTicks }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: legend() } }
   });
   const rc = reasonCounts(rows);
   S.charts.reason = new Chart($('#chReason'), {
     type: 'doughnut', plugins: [shadowPlugin],
-    data: { labels: rc.length ? rc.map(x => x[0]) : ['ไม่มีข้อมูล'], datasets: [{ data: rc.length ? rc.map(x => x[1]) : [1], backgroundColor: rc.length ? PALETTE : ['#e2e8f0'], borderWidth: 3, borderColor: '#fff', hoverOffset: 14 }] },
-    options: { maintainAspectRatio: false, cutout: '58%', layout: { padding: 10 }, plugins: { legend: { position: 'right', labels: { boxWidth: 12, usePointStyle: true } } } }
+    data: { labels: rc.length ? rc.map(x => `${x[0]} (${x[1]})`) : ['ยังไม่มีข้อมูล'], datasets: [{ data: rc.length ? rc.map(x => x[1]) : [1], backgroundColor: rc.length ? PALETTE : ['#e2e8f0'], borderWidth: 3, borderColor: '#fff', hoverOffset: 14 }] },
+    options: { maintainAspectRatio: false, cutout: '58%', layout: { padding: 12 }, plugins: { legend: legend('right') } }
   });
   const days = []; for (let d = f.from; d <= f.to && days.length < 400; d = addDays(d, 1)) days.push(d);
   const ct = $('#chTrend').getContext('2d');
-  const area = ct.createLinearGradient(0, 0, 0, 240); area.addColorStop(0, 'rgba(20,184,166,.35)'); area.addColorStop(1, 'rgba(20,184,166,0)');
+  const area = ct.createLinearGradient(0, 0, 0, 250); area.addColorStop(0, 'rgba(20,184,166,.38)'); area.addColorStop(1, 'rgba(20,184,166,0)');
   S.charts.trend = new Chart(ct, {
     type: 'line', plugins: [shadowPlugin],
     data: {
       labels: days.map(d => { const x = parseDT(d); return x.getDate() + '/' + (x.getMonth() + 1); }),
       datasets: [
-        { label: 'จอง', data: days.map(d => rows.filter(r => r.createdAt.startsWith(d)).length), borderColor: '#0d9488', backgroundColor: area, fill: true, tension: .35, pointRadius: 3, borderWidth: 3 },
-        { label: 'ได้รับเข้า ICU', data: days.map(d => rows.filter(r => (r.admitAt || '').startsWith(d)).length), borderColor: '#22c55e', tension: .35, pointRadius: 3, borderWidth: 3 },
-        { label: 'ไม่รับ/ยกเลิก', data: days.map(d => rows.filter(r => CLOSED_NEG.includes(r.status) && r.createdAt.startsWith(d)).length), borderColor: '#f43f5e', tension: .35, pointRadius: 3, borderWidth: 3 }
+        { label: 'จอง', data: days.map(d => rows.filter(r => r.createdAt.startsWith(d)).length), borderColor: '#0d9488', backgroundColor: area, fill: true, tension: .35, pointRadius: 2.5, borderWidth: 3 },
+        { label: 'ได้รับเข้า ICU', data: days.map(d => rows.filter(r => (r.admitAt || '').startsWith(d)).length), borderColor: '#22c55e', tension: .35, pointRadius: 2.5, borderWidth: 3 },
+        { label: 'ไม่รับ/ยกเลิก', data: days.map(d => rows.filter(r => CLOSED_NEG.includes(r.status) && r.createdAt.startsWith(d)).length), borderColor: '#f43f5e', tension: .35, pointRadius: 2.5, borderWidth: 3 }
       ]
     },
-    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } } } }
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false }, ticks: xTicks }, y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: legend() } }
+  });
+  // ช่วงเวลา (4 ชั่วโมง/ช่วง เพื่อไม่ให้ป้ายแน่น)
+  const slots = ['00-04', '04-08', '08-12', '12-16', '16-20', '20-24'];
+  const hc = $('#chHour').getContext('2d');
+  S.charts.hour = new Chart(hc, {
+    type: 'bar', plugins: [shadowPlugin],
+    data: { labels: slots.map(x => x + ' น.'), datasets: [{ label: 'จำนวนจอง', data: slots.map((_, i) => rows.filter(r => { const d = parseDT(r.createdAt); return d && Math.floor(d.getHours() / 4) === i; }).length), backgroundColor: grad(hc, '#8b5cf6'), borderRadius: 8, maxBarThickness: 40 }] },
+    options: { maintainAspectRatio: false, scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, font: { size: 11 } } }, y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } }
+  });
+  const wm = {}; rows.forEach(r => wm[r.fromWard] = (wm[r.fromWard] || 0) + 1);
+  const wl = Object.entries(wm).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  S.charts.ward = new Chart($('#chWard'), {
+    type: 'polarArea', plugins: [shadowPlugin],
+    data: { labels: wl.length ? wl.map(x => x[0]) : ['ยังไม่มีข้อมูล'], datasets: [{ data: wl.length ? wl.map(x => x[1]) : [1], backgroundColor: (wl.length ? PALETTE : ['#e2e8f0']).map(c => c + 'cc'), borderColor: '#fff', borderWidth: 2 }] },
+    options: { maintainAspectRatio: false, scales: { r: { ticks: { display: false }, grid: { color: '#e2e8f0' } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 8, font: { size: 11.5 } } } } }
+  });
+  const ru = units.filter(u => rows.some(r => r.unit === u.code));
+  const rc2 = $('#chResp').getContext('2d');
+  S.charts.resp = new Chart(rc2, {
+    type: 'bar', plugins: [shadowPlugin],
+    data: { labels: ru.map(u => u.name), datasets: [
+      { label: 'จอง→ตอบกลับ', data: ru.map(u => +(avg(rows.filter(r => r.unit === u.code && r.respondAt).map(r => hrs(r.createdAt, r.respondAt))) || 0).toFixed(1)), backgroundColor: '#06b6d4', borderRadius: 6, maxBarThickness: 16 },
+      { label: 'จอง→ได้เตียง', data: ru.map(u => +(avg(rows.filter(r => r.unit === u.code && r.admitAt).map(r => hrs(r.createdAt, r.admitAt))) || 0).toFixed(1)), backgroundColor: '#f59e0b', borderRadius: 6, maxBarThickness: 16 }] },
+    options: { maintainAspectRatio: false, indexAxis: 'y', scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { font: { size: 12 } } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 10, font: { size: 11.5 } } } } }
   });
 }
 
@@ -625,16 +767,18 @@ function renderForm(unit, pre, mode) {
     else {
       const r = await call('createBooking', { data });
       delDraft(unit); closeModal();
-      toast('📨 ส่งใบจองเรียบร้อย เลขที่ ' + r.id, 'ok');
-      await go(S.user.role === 'icu' ? 'list' : 'track'); showBooking(r.id);
+      await go(S.user.role === 'icu' ? 'list' : 'track');
+      const ok = await swAlert('success', 'ส่งใบจองเรียบร้อย', `เลขที่ใบจอง<div class="sw-big">${esc(r.id)}</div>ระบบแจ้ง ${esc(unitName(unit))} แล้ว ติดตามสถานะได้ที่หน้า "ติดตามการจองของฉัน"`,
+        { showDenyButton: true, denyButtonText: '📄 ดูใบจอง', confirmButtonText: 'ตกลง', customClass: Object.assign({}, SW_BASE.customClass, { denyButton: 'btn blue' }) });
+      if (ok.isDenied) showBooking(r.id);
     }
   });
   root.onsubmit = e => {
     e.preventDefault();
     const { data, missing, warn, bad } = collect();
     if (missing.length) {
-      toast('กรุณากรอกให้ครบ: ' + missing.join(', '), 'err');
-      if (bad[0]) bad[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      swAlert('warning', 'กรอกข้อมูลไม่ครบ', `กรุณากรอกช่องที่มีกรอบสีแดง<ul class="sw-list">${missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`)
+        .then(() => { if (bad[0]) bad[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); });
       return;
     }
     // หน้าตรวจสอบก่อนส่ง: แสดงใบจองตามที่จะบันทึก + รายการที่ยังไม่ครบ
@@ -803,7 +947,7 @@ function stepperHTML(b) {
 
 async function pgTrack() {
   const q = S.trackQ || '';
-  main().innerHTML = `
+  main().innerHTML = `${helloHTML()}
     <div class="page-head"><div><h2>ติดตามการจองของฉัน</h2><p class="muted">สถานะใบจองของ ${esc(myUnitLabel())} — อัปเดตอัตโนมัติทุก ${CFG.REFRESH_SEC} วินาที</p></div>
       <button class="btn primary" id="newBtn">➕ จองเตียงใหม่</button></div>
     <div class="filters"><label class="fld" style="min-width:300px"><span>ค้นหา ชื่อ / HN / เลขที่ใบจอง</span><input id="tQ" value="${esc(q)}" placeholder="พิมพ์แล้วกด Enter"></label><button class="btn" id="tRef">🔄 รีเฟรช</button></div>
@@ -989,6 +1133,12 @@ function doAction(act, b) {
   f.onsubmit = e => {
     e.preventDefault();
     run(async () => {
+      if (['reject', 'cancel'].includes(act)) {
+        const r = (f.querySelector('[name=reason]:checked') || {}).value;
+        if (!r) return swAlert('warning', 'กรุณาเลือกเหตุผล', 'เลือกเหตุผลอย่างน้อย 1 ข้อก่อนยืนยัน');
+        if (r === 'อื่นๆ' && !f.reasonOther.value.trim()) return swAlert('warning', 'กรุณาระบุเหตุผลอื่นๆ', 'พิมพ์เหตุผลในช่อง "ระบุเหตุผลอื่นๆ"');
+        if (!await swConfirm(act === 'reject' ? 'ยืนยันไม่รับการจอง?' : 'ยืนยันยกเลิกการจอง?', `${esc(b.patientName)} · HN ${esc(b.hn)}<br>เหตุผล: <b>${esc(r === 'อื่นๆ' ? f.reasonOther.value : r)}</b>`, act === 'reject' ? 'ไม่รับ' : 'ยกเลิกการจอง', 'warning', true)) return;
+      }
       await cfg.send(f);
       closeModal(); toast(cfg.t.replace(/^\S+ /, '') + ' เรียบร้อย', 'ok');
       poll(); go(S.page === 'new' ? 'list' : S.page);
@@ -1228,12 +1378,156 @@ function userDialog(u) {
   };
 }
 
+/* ======================================================================
+   โหมดเดโม: ข้อมูลจำลอง 30 วัน (เก็บในเบราว์เซอร์ ไม่กระทบชีทจริง)
+   ====================================================================== */
+const DEMO_SEEDED = 'icubed_demo_seeded_v2';
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function fakeSig(r, i) {
+  const c = document.createElement('canvas'); c.width = 300; c.height = 90; const x = c.getContext('2d');
+  x.strokeStyle = ['#0b2a6b', '#1e3a8a', '#0f172a', '#1d4ed8'][i % 4]; x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); let px = 30, py = 55; x.moveTo(px, py);
+  for (let k = 0; k < 9; k++) { const nx = px + 22 + r() * 14, ny = 25 + r() * 45; x.bezierCurveTo(px + 8, py - 30 * r(), nx - 8, ny + 30 * r(), nx, ny); px = nx; py = ny; }
+  x.stroke(); x.beginPath(); x.moveTo(40, 70 + r() * 6); x.quadraticCurveTo(150, 60 + r() * 20, 260, 66); x.stroke();
+  return c.toDataURL('image/png');
+}
+async function ensureDemoData(force) {
+  const app = await API.demoApp();
+  if (!force && localStorage.getItem(DEMO_SEEDED)) return;
+  app.setup();
+  const I = app.internal, r = rng(20261209), pick = a => a[Math.floor(r() * a.length)], ri = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const pad2 = n => String(n).padStart(2, '0');
+  const ts = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  const addH = (d, h) => new Date(d.getTime() + h * 36e5);
+  // ผู้ใช้เดโม
+  const users = I.table_('Users');
+  [['ward02', 'หอผู้ป่วยอายุรกรรมหญิง 2', 'ward', 'อายุรกรรมหญิง 2', 'ward1234'], ['surg01', 'หอผู้ป่วยศัลยกรรมชาย', 'ward', 'ศัลยกรรมชาย', 'ward1234'],
+   ['ped01', 'หอผู้ป่วยกุมารเวชกรรม 1', 'ward', 'กุมารเวชกรรม 1', 'ward1234'], ['boss', 'หัวหน้าพยาบาล (ผู้บริหาร)', 'viewer', 'ฝ่ายการพยาบาล', 'view1234']]
+    .forEach(([u, n, role, unit, pw]) => { if (!users.rows.some(x => x.username === u)) I.createUser_(users, { username: u, displayName: n, role, unit, password: pw }); });
+  users.rows.forEach(u => I.update_(users, u, { mustChange: 'N' }));
+  const bk = I.table_('Bookings');
+  if (bk.rows.length && !force) { app.save(); localStorage.setItem(DEMO_SEEDED, '1'); return; }
+  const units = I.table_('Units'), sigT = I.table_('Signatures'), logs = I.table_('Logs');
+  const reasons = I.table_('Reasons').rows.filter(x => x.active !== 'N').map(x => x.reason);
+  const WARDS = ['อายุรกรรมชาย 1', 'อายุรกรรมหญิง 2', 'ศัลยกรรมชาย', 'ศัลยกรรมหญิง', 'ER', 'ศัลยกรรมกระดูก', 'กุมารเวชกรรม 1', 'Cathlab', 'หอผู้ป่วยพิเศษ 5', 'อายุรกรรมชาย 3'];
+  const FN = ['สมชาย', 'สมศรี', 'บุญมี', 'มาลี', 'ประเสริฐ', 'วันเพ็ญ', 'สุนทร', 'จันทร์เพ็ญ', 'ทองดี', 'อำไพ', 'วิชัย', 'ลำดวน', 'สมพร', 'คำปุ่น', 'ธนพล', 'ปิยะนุช', 'ด.ช.ภูมิ', 'ด.ญ.ใบเตย'];
+  const LN = ['ใจดี', 'รักไทย', 'ศรีสุข', 'บุญเรือง', 'แสงทอง', 'พันธุ์ดี', 'มั่นคง', 'สายบุรี', 'ทองคำ', 'ชัยมงคล', 'ศรีบุรีรัมย์', 'นาคสุข'];
+  const DOCS = ['นพ.ธีรวัฒน์ ใจกล้า', 'พญ.กมลชนก รักษ์ดี', 'นพ.อนุชา เก่งการ', 'พญ.สุภาวดี มีสุข', 'นพ.ปกรณ์ วงศ์ใหญ่', 'พญ.ณัฐธิดา สดใส'];
+  const NURSES = ['พว.อรุณี แสงจันทร์', 'พว.กาญจนา ใจงาม', 'พว.ศิริพร ทองมา', 'พว.วนิดา บุญยืน'];
+  const DX = { CVT: ['CAD s/p CABG', 'Severe AS s/p AVR', 'Aortic aneurysm s/p graft', 'Lung mass s/p lobectomy'], MICU: ['Septic shock with AKI', 'Severe pneumonia with respiratory failure', 'DKA with severe acidosis', 'Status epilepticus'],
+    MIW: ['COPD with AE', 'Lobar pneumonia', 'Septic shock 1 organ failure', 'Asthma attack'], SICU: ['Perforated gut s/p ExLap', 'Multiple trauma', 'Severe TBI s/p craniotomy', 'Necrotizing pancreatitis'],
+    CCU: ['STEMI anterior wall s/p PCI', 'NSTEMI with CHF', 'Complete heart block s/p TPM', 'Cardiogenic shock'], PICU: ['VSD s/p closure', 'Intussusception s/p reduction', 'Appendiceal abscess s/p appendectomy', 'Hydrocephalus s/p VP shunt'] };
+  const UD = ['DM, HT', 'HT, DLP', 'CKD stage 3', 'COPD', '-', 'AF on warfarin'];
+  const TXT = { operation: ['CABG', 'Exploratory laparotomy', 'VSD closure', 'Craniotomy', 'Lobectomy', 'AVR'], gm: ['PRC 2 U', 'PRC 1 U, FFP 2 U'], lab: ['Cr 2.1, K 5.8, Lactate 4.2', 'WBC 18,000, Hct 30%', 'pH 7.21, HCO3 10'],
+    abg: ['pH 7.28 / PaCO2 50 / PaO2 60', 'pH 7.32 / PaCO2 45 / PaO2 70'], procedure: ['PCI LAD with DES', 'TPM insertion', 'CAG'], majorOp: ['Whipple operation', 'Esophagectomy'], fromUnit2: ['CCU', 'Cathlab'] };
+  const unitCodes = units.rows.map(u => u.code), w = { MICU: 5, SICU: 4, CCU: 3, CVT: 2, MIW: 3, PICU: 2 };
+  const bag = []; unitCodes.forEach(c => { for (let k = 0; k < (w[c] || 2); k++) bag.push(c); });
+  const sigs = Array.from({ length: 6 }, (_, k) => fakeSig(r, k));
+  const now = new Date(), list = [];
+  for (let day = 29; day >= 0; day--) {
+    const n = day <= 1 ? ri(3, 5) : ri(1, 4);
+    for (let k = 0; k < n; k++) {
+      const c = new Date(now); c.setDate(c.getDate() - day); c.setHours(ri(6, 23), ri(0, 59), ri(0, 59));
+      if (c > now) c.setTime(now.getTime() - ri(10, 300) * 60000);
+      list.push(c);
+    }
+  }
+  list.sort((a, b) => a - b);
+  // ให้มีรายการล่าสุด (รอตอบรับ/รอย้าย) ไว้ทดลองกดเสมอ
+  list.slice(-6).forEach((d, k, arr) => d.setTime(now.getTime() - (arr.length - k) * ri(12, 30) * 60000));
+  const perDay = {}, occ = {};
+  list.forEach(created => {
+    const unit = pick(bag), schema = UNIT_FORMS[unit], ageH = (now - created) / 36e5;
+    const key = ts(created).slice(2, 10).replace(/-/g, ''); perDay[key] = (perDay[key] || 0) + 1;
+    const id = `BK${key}-${String(perDay[key]).padStart(3, '0')}`;
+    const ward = pick(WARDS.filter(x => !(unit === 'PICU') || x.includes('กุมาร') || r() < .2));
+    const child = unit === 'PICU';
+    const form = {}, lines = [];
+    const core = { patientName: (child ? pick(['ด.ช.', 'ด.ญ.']) + pick(['ภูมิ', 'ใบเตย', 'ต้นกล้า', 'น้ำใส', 'ข้าวหอม']) : pick(FN.slice(0, 16)) ) + ' ' + pick(LN),
+      age: String(child ? ri(1, 12) : ri(28, 86)), hn: String(ri(1000, 999999)).padStart(7, '0'), an: String(ri(6700000, 6799999)), bed: String(ri(1, 30)),
+      diagnosis: pick(DX[unit] || ['Critical illness']), underlying: pick(UD), bookAt: ts(created).slice(0, 16), priority: r() < .3 ? 'urgent' : 'normal', requestDoctor: pick(DOCS) };
+    schema.fields.forEach(f => {
+      if (!f.k || CORE_KEYS.includes(f.k) || ['h', 'icu', 'icusig', 'ward'].includes(f.type)) return;
+      let v;
+      if (f.type === 'checks') { if (f.req || r() < .55) { const o = f.options.slice().sort(() => r() - .5); v = { sel: o.slice(0, f.req ? ri(1, 2) : 1), other: '' }; } }
+      else if (f.type === 'radio') v = { sel: f.k === 'caseType' ? (r() < .7 ? 'Emergency' : 'Elective') : pick(f.options), other: '' };
+      else if (f.type === 'drugs') { if (r() < .65) v = f.options.slice().sort(() => r() - .5).slice(0, ri(1, 2)).map(n => ({ name: n, conc: pick(['4:250', '8:250', '250:250', '']), rate: String(ri(3, 30)) })); }
+      else if (f.type === 'checkdetail') { if (r() < .5) { v = {}; v[pick(f.options)] = pick(['ตามแผนการรักษา', 'ทำแล้ว ' + fmtDT(ts(created).slice(0, 10)), 'EF 45%']); } }
+      else if (f.type === 'lines') v = ['เฝ้าระวัง V/S ทุก 1 ชม.', 'ประเมิน pain score', 'ดูแลแผล/สายระบาย'].slice(0, ri(1, 3));
+      else if (f.type === 'number') v = String(f.k === 'apache' ? ri(8, 32) : ri(4, 40));
+      else if (f.type === 'date') v = ts(created).slice(0, 10);
+      else if (f.type === 'time') v = pad2(ri(7, 16)) + ':00';
+      else if (f.type === 'sig') v = f.k.startsWith('informant') ? pick(NURSES) : pick(NURSES);
+      else if (TXT[f.k]) v = pick(TXT[f.k]);
+      else if (['surgeon', 'attending'].includes(f.k)) v = pick(DOCS);
+      if (v !== undefined) { form[f.k] = v; const t = fmtVal(f, v); if (t) lines.push(`${f.label || 'ข้อบ่งชี้'}: ${t}`); }
+    });
+    // สถานะตามอายุของใบจอง
+    let st;
+    const x = r();
+    if (ageH < 3) st = x < .65 ? 'PENDING' : 'ACCEPTED';
+    else if (ageH < 24) st = x < .2 ? 'PENDING' : x < .45 ? 'ACCEPTED' : x < .8 ? 'ADMITTED' : x < .92 ? 'REJECTED' : 'CANCELLED';
+    else st = x < .55 ? 'DISCHARGED' : x < .7 ? 'ADMITTED' : x < .88 ? 'REJECTED' : 'CANCELLED';
+    const o = Object.assign({ id, createdAt: ts(created), createdBy: ward === 'อายุรกรรมชาย 1' ? 'ward01' : ward === 'ER' ? 'er' : 'ward02', fromWard: ward, unit, status: st,
+      summary: lines.join('\n'), formJson: JSON.stringify(form) }, core);
+    const icuUser = unit.toLowerCase();
+    const resp = addH(created, .2 + r() * 3.5);
+    if (['ACCEPTED', 'ADMITTED', 'DISCHARGED'].includes(st)) Object.assign(o, { respondAt: ts(resp), respondBy: icuUser, plannedBed: 'เตียง ' + ri(1, 10), responseNote: r() < .3 ? pick(['เตรียม transport ventilator', 'ส่งผล lab ล่าสุดมาด้วย', 'รอทำความสะอาดเตียง 30 นาที']) : '' });
+    if (st === 'ACCEPTED' && r() < .6) o.plannedAt = ts(addH(resp, 1 + r() * 3)).slice(0, 16);
+    if (['ADMITTED', 'DISCHARGED'].includes(st)) { const ad = addH(resp, .5 + r() * 5); if (ad > now) { o.status = st = 'ACCEPTED'; } else { o.admitAt = ts(ad).slice(0, 16); o.admitBy = icuUser; } }
+    if (st === 'DISCHARGED') { const dc = addH(parseDT(o.admitAt), 24 * (1 + r() * 5)); if (dc > now) o.status = st = 'ADMITTED'; else Object.assign(o, { dischargeAt: ts(dc).slice(0, 16), dischargeReason: pick(S.dischargeReasons.length ? S.dischargeReasons : ['หายดีขึ้น', 'ต้องการเตียงสำหรับผู้ป่วยอื่น', 'ส่งต่อ (Refer)']), dischargeBy: pick(NURSES) }); }
+    if (st === 'REJECTED') { const rs = r() < .15 ? 'อื่นๆ' : pick(reasons); Object.assign(o, { respondAt: ts(resp), respondBy: icuUser, reason: rs, reasonOther: rs === 'อื่นๆ' ? pick(['เตียงเต็ม ส่งต่อ รพ.ศูนย์', 'แพทย์เจ้าของไข้ขอดูอาการต่อ']) : '' }); }
+    if (st === 'CANCELLED') { const rs = pick(reasons); Object.assign(o, { cancelAt: ts(addH(created, .5 + r() * 6)), cancelBy: o.createdBy, reason: rs }); }
+    o.updatedAt = o.dischargeAt || o.admitAt || o.respondAt || o.cancelAt || o.createdAt;
+    if (st === 'ADMITTED') occ[unit] = (occ[unit] || 0) + 1;
+    I.insert_(bk, o);
+    if (r() < .8) I.insert_(sigT, { bookingId: id, field: 'requestDoctor', name: core.requestDoctor, img: pick(sigs), signedAt: o.createdAt, signedBy: o.createdBy });
+    if (o.respondAt && st !== 'REJECTED') I.insert_(sigT, { bookingId: id, field: 'receiver', name: pick(NURSES), img: pick(sigs), signedAt: o.respondAt, signedBy: icuUser });
+    I.insert_(logs, { time: o.createdAt, username: o.createdBy, action: 'createBooking', bookingId: id, detail: `${unit} / ${core.patientName} / HN ${core.hn}` });
+    if (o.respondAt) I.insert_(logs, { time: o.respondAt, username: icuUser, action: st === 'REJECTED' ? 'reject' : 'accept', bookingId: id, detail: o.reason || o.plannedBed || '' });
+  });
+  units.rows.forEach(u => { const cap = +u.capacity || 8; I.update_(units, u, { occupied: Math.min(cap, (occ[u.code] || 0) + ri(1, Math.max(1, cap - 4))), updatedAt: ts(now), updatedBy: 'demo' }); });
+  app.save();
+  localStorage.setItem(DEMO_SEEDED, '1');
+}
+async function resetDemo() {
+  if (!await swConfirm('รีเซ็ตข้อมูลเดโม?', 'ข้อมูลทดลองทั้งหมดในเบราว์เซอร์นี้จะถูกลบ แล้วสร้างข้อมูลจำลองชุดใหม่', 'รีเซ็ต', 'warning', true)) return;
+  ['icubed_demo_db', DEMO_SEEDED, 'icubed_token_demo'].forEach(k => localStorage.removeItem(k));
+  location.reload();
+}
+function setMode(mode) {
+  if (mode === 'demo') localStorage.setItem('icubed_mode', 'demo'); else localStorage.removeItem('icubed_mode');
+  location.reload();
+}
+
 /* ---------- start ---------- */
 (function boot() {
   document.body.classList.toggle('demo', DEMO);
   $$('.app-name').forEach(e => e.textContent = CFG.APP_NAME);
   $$('.hosp-name').forEach(e => e.textContent = CFG.HOSPITAL);
   document.title = CFG.APP_NAME;
-  if (localStorage.getItem(TK)) run(afterLogin).then(() => { if (!S.user) showLogin(); });
+  $('#nurseHero').innerHTML = NURSE_SVG;
+  // สลับโหมดใช้งานจริง / เดโม (มีให้เลือกเมื่อเชื่อมฐานข้อมูลจริงแล้ว)
+  const ms = $('#modeSwitch');
+  if (!CFG.API_URL) ms.classList.add('hidden');
+  $$('button', ms).forEach(b => {
+    const on = (b.dataset.mode === 'demo') === DEMO;
+    b.classList.toggle('on', on); b.classList.toggle('demo', b.dataset.mode === 'demo');
+    b.onclick = () => { if (!on) setMode(b.dataset.mode); };
+  });
+  $('#eyeBtn').onclick = () => { const i = $('#loginForm [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; };
+  $('#quickLogin').innerHTML = [['admin', 'admin1234', '👑 ผู้ดูแลระบบ', 'q-admin'], ['micu', 'icu1234', '🏥 MICU', 'q-icu'], ['ccu', 'icu1234', '🫀 CCU', 'q-icu'], ['sicu', 'icu1234', '🩺 SICU', 'q-icu'],
+    ['ward01', 'ward1234', '🛏️ หอผู้ป่วย', 'q-ward'], ['er', 'ward1234', '🚑 ER', 'q-ward'], ['boss', 'view1234', '📊 ผู้บริหาร', 'q-view']]
+    .map(([u, p, t, c]) => `<button type="button" class="${c}" data-u="${u}" data-p="${p}">${t}</button>`).join('') + '<button type="button" class="q-reset" id="demoReset">🔄 รีเซ็ตข้อมูล</button>';
+  $$('#quickLogin [data-u]').forEach(b => b.onclick = () => { const f = $('#loginForm'); f.username.value = b.dataset.u; f.password.value = b.dataset.p; doLogin(b.dataset.u, b.dataset.p); });
+  $('#demoReset').onclick = resetDemo;
+  $('.demo-pill').textContent = '🎮 โหมดเดโม';
+  $('.demo-pill').style.cursor = 'pointer';
+  $('.demo-pill').title = 'กดเพื่อออกจากโหมดเดโม';
+  $('.demo-pill').onclick = async () => {
+    if (!CFG.API_URL) return swAlert('info', 'โหมดเดโม', 'ยังไม่ได้เชื่อมฐานข้อมูลจริง (ใส่ API_URL ใน js/config.js)');
+    if (await swConfirm('ออกจากโหมดเดโม?', 'กลับไปใช้งานจริงกับฐานข้อมูล Google Sheet', 'ใช้งานจริง')) { localStorage.removeItem('icubed_token_demo'); setMode('live'); }
+  };
+  if (localStorage.getItem(TK)) run(async () => { if (DEMO) await ensureDemoData(); await afterLogin(); }).then(() => { if (!S.user) showLogin(); });
   else showLogin();
 })();

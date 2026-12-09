@@ -12,22 +12,38 @@
 <body>
   <!-- หน้าเข้าสู่ระบบ -->
   <section id="loginView" class="login-wrap hidden">
-    <form id="loginForm" class="login-card" autocomplete="on">
-      <div class="login-logo">
-        <svg viewBox="0 0 32 32" width="44" height="44"><rect width="32" height="32" rx="9" fill="#0f766e"/><path d="M7 21v-9m0 5h18v4m-14-7h9a3 3 0 0 1 3 3" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
+    <div class="bg-anim" aria-hidden="true">
+      <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+      <span class="fl">✚</span><span class="fl">♥</span><span class="fl">💊</span><span class="fl">✚</span><span class="fl">🩺</span>
+      <span class="fl">♥</span><span class="fl">✚</span><span class="fl">🛏️</span><span class="fl">💉</span><span class="fl">✚</span>
+    </div>
+    <div class="login-stage">
+      <div class="hero">
+        <div class="bubble">สวัสดีค่ะ 👋<br><small>เข้าสู่ระบบเพื่อจองเตียง ICU ได้เลยค่ะ</small></div>
+        <div class="nurse-wrap" id="nurseHero"></div>
+        <svg class="ecg" viewBox="0 0 600 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 H170 L190 40 L205 12 L222 70 L238 24 L250 40 H330 L345 40 L355 30 L365 40 H600"/></svg>
+        <h1 class="hero-title app-name"></h1>
+        <p class="hero-sub hosp-name"></p>
+        <div class="chips">
+          <span>📋 ใบจอง 6 หน่วย ICU</span><span>✍️ ลายเซ็นอิเล็กทรอนิกส์</span><span>📍 ติดตามสถานะทันที</span><span>📊 แดชบอร์ดเตียงว่าง</span>
+        </div>
       </div>
-      <h1 class="app-name"></h1>
-      <p class="muted hosp-name"></p>
-      <label class="fld full"><span>ชื่อผู้ใช้ (หน่วยงาน)</span><input name="username" autocomplete="username" required></label>
-      <label class="fld full"><span>รหัสผ่าน</span><input name="password" type="password" autocomplete="current-password" required></label>
-      <button class="btn primary block" type="submit">เข้าสู่ระบบ</button>
-      <div class="demo-note">
-        <b>โหมดทดลอง</b> — ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น<br>
-        ผู้ดูแล: <code>admin</code> / <code>admin1234</code><br>
-        ICU: <code>micu</code>, <code>sicu</code>, <code>ccu</code>, <code>cvt</code>, <code>picu</code>, <code>miw</code> / <code>icu1234</code><br>
-        หอผู้ป่วย: <code>ward01</code>, <code>er</code> / <code>ward1234</code>
-      </div>
-    </form>
+      <form id="loginForm" class="login-card" autocomplete="on">
+        <div class="lc-head">
+          <div class="login-logo"><svg viewBox="0 0 32 32" width="46" height="46"><rect width="32" height="32" rx="9" fill="#0f766e"/><path d="M7 21v-9m0 5h18v4m-14-7h9a3 3 0 0 1 3 3" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></div>
+          <div><h2>เข้าสู่ระบบ</h2><p class="muted">เข้าใช้งานด้วยบัญชีหน่วยงานของท่าน</p></div>
+        </div>
+        <div class="mode-switch" id="modeSwitch"><button type="button" data-mode="live">🏥 ใช้งานจริง</button><button type="button" data-mode="demo">🎮 โหมดเดโม</button></div>
+        <label class="fld full"><span>ชื่อผู้ใช้ (หน่วยงาน)</span><div class="in-ic"><i>👤</i><input name="username" autocomplete="username" placeholder="เช่น micu, ward01" required></div></label>
+        <label class="fld full"><span>รหัสผ่าน</span><div class="in-ic"><i>🔒</i><input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="eye" id="eyeBtn" aria-label="แสดงรหัสผ่าน">👁️</button></div></label>
+        <button class="btn primary block login-btn" type="submit"><span class="lb-t">เข้าสู่ระบบ</span><span class="lb-a">→</span></button>
+        <div class="demo-note">
+          <b>🎮 โหมดเดโม</b> — มีข้อมูลจำลอง 30 วัน ลองกดได้ทุกฟังก์ชัน ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ไม่กระทบข้อมูลจริง<br>
+          <small class="muted">กดปุ่มด้านล่างเพื่อเข้าทดลองตามบทบาท (รหัสผ่าน: admin1234 / icu1234 / ward1234)</small>
+          <div class="quick" id="quickLogin"></div>
+        </div>
+      </form>
+    </div>
     <div class="dev-foot on-login">
         <div class="df-name">ระบบบริหารจองเตียงผู้ป่วยใน ICU <span>· ICU Bed Booking Management System</span></div>
         <div>พัฒนาระบบโดย <b>นางสาวมนัสกานต์ ภูมิศักดิ์ศิริกุล</b></div>
@@ -66,6 +82,7 @@
   <div id="printArea"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.14.5/dist/sweetalert2.all.min.js"></script>
   <script src="js/config.js"></script>
   <script src="js/forms.js"></script>
   <script src="js/gas-mock.js"></script>
