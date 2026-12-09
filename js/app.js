@@ -458,6 +458,16 @@ async function pgDashboard() {
       <div class="card rise"><h3>เหตุผลการไม่รับ / ยกเลิก</h3><div class="chart-box"><canvas id="chReason"></canvas></div></div>
     </div>
     <div class="card rise" style="margin-bottom:18px"><h3>แนวโน้มการจองรายวัน</h3><div class="chart-box" style="height:260px"><canvas id="chTrend"></canvas></div></div>
+    <div class="grid g-cc" style="margin-bottom:18px">
+      <div class="card rise"><div class="cc-head"><h3 style="margin:0">📉 Control Chart การจองเตียง (c-chart)</h3>
+          <div class="cc-ctl"><select id="ccScope"></select><div class="seg" id="ccPeriod"><button data-v="day" class="on">รายวัน</button><button data-v="week">รายสัปดาห์</button></div></div></div>
+        <div class="cc-stats" id="ccStats"></div>
+        <div class="chart-box" style="height:300px"><canvas id="chControl"></canvas></div>
+        <div class="cc-note" id="ccNote"></div></div>
+      <div class="card rise"><h3>🏆 จองที่ไหนมากที่สุด</h3>
+        <div class="seg seg-full" id="rkTab"><button data-v="unit" class="on">ICU ที่ถูกจอง</button><button data-v="ward">หน่วยงานที่ขอจอง</button></div>
+        <div id="rkList" class="rank"></div><p class="muted" style="font-size:12.5px;margin:8px 0 0">💡 กดที่รายการเพื่อดู Control Chart ของหน่วยนั้น</p></div>
+    </div>
     <div class="grid g3" style="margin-bottom:18px">
       <div class="card rise"><h3>ช่วงเวลาที่มีการจอง</h3><div class="chart-box"><canvas id="chHour"></canvas></div></div>
       <div class="card rise"><h3>หน่วยงานที่ขอจองมากที่สุด</h3><div class="chart-box"><canvas id="chWard"></canvas></div></div>
@@ -470,7 +480,92 @@ async function pgDashboard() {
     </div>`;
   countUp(main());
   drawDashCharts(rows, f);
+  initControl(rows, f);
 }
+
+/* ---------- Control Chart (c-chart: CL = c̄, UCL/LCL = c̄ ± 3√c̄) + อันดับที่จองมากที่สุด ---------- */
+function initControl(rows, f) {
+  const st = S.cc = S.cc || { scope: 'all', period: 'day', rank: 'unit' };
+  const wards = Object.entries(rows.reduce((m, r) => (m[r.fromWard] = (m[r.fromWard] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
+  const units = S.units.filter(u => rows.some(r => r.unit === u.code));
+  if (!['all'].concat(units.map(u => 'u:' + u.code), wards.map(w => 'w:' + w[0])).includes(st.scope)) st.scope = 'all';
+  $('#ccScope').innerHTML = `<option value="all">ทุกการจอง (ภาพรวม)</option><optgroup label="ICU ที่ถูกจอง">${units.map(u => `<option value="u:${u.code}">${esc(u.name)}</option>`).join('')}</optgroup>
+    <optgroup label="หน่วยงานที่ขอจอง">${wards.map(([w]) => `<option value="w:${esc(w)}">${esc(w)}</option>`).join('')}</optgroup>`;
+  $('#ccScope').value = st.scope;
+  $('#ccScope').onchange = e => { st.scope = e.target.value; drawControl(rows, f); drawRank(rows); };
+  $$('#ccPeriod button').forEach(b => { b.classList.toggle('on', b.dataset.v === st.period); b.onclick = () => { st.period = b.dataset.v; $$('#ccPeriod button').forEach(x => x.classList.toggle('on', x === b)); drawControl(rows, f); }; });
+  $$('#rkTab button').forEach(b => { b.classList.toggle('on', b.dataset.v === st.rank); b.onclick = () => { st.rank = b.dataset.v; $$('#rkTab button').forEach(x => x.classList.toggle('on', x === b)); drawRank(rows); }; });
+  drawControl(rows, f); drawRank(rows);
+}
+
+function drawRank(rows) {
+  const st = S.cc, total = rows.length || 1;
+  const list = st.rank === 'unit'
+    ? S.units.map(u => ['u:' + u.code, u.name, rows.filter(r => r.unit === u.code).length]).filter(x => x[2])
+    : Object.entries(rows.reduce((m, r) => (m[r.fromWard] = (m[r.fromWard] || 0) + 1, m), {})).map(([w, n]) => ['w:' + w, w, n]);
+  list.sort((a, b) => b[2] - a[2]);
+  const max = list.length ? list[0][2] : 1, medal = ['🥇', '🥈', '🥉'];
+  $('#rkList').innerHTML = list.length ? list.slice(0, 10).map(([key, name, n], i) => `<button class="rk ${st.scope === key ? 'on' : ''} ${i < 3 ? 'top' + i : ''}" data-k="${esc(key)}" style="animation-delay:${i * .05}s">
+      <span class="md">${medal[i] || i + 1}</span><span class="nm">${esc(name)}</span>
+      <span class="br"><i style="width:${(n * 100 / max).toFixed(1)}%"></i></span><span class="ct"><b>${n}</b> <small>${pct(n, total)}%</small></span></button>`).join('')
+    : '<div class="empty">ยังไม่มีข้อมูล</div>';
+  $$('#rkList .rk').forEach(b => b.onclick = () => {
+    S.cc.scope = S.cc.scope === b.dataset.k ? 'all' : b.dataset.k; $('#ccScope').value = S.cc.scope; drawControl(rows, S.dashF); drawRank(rows);
+    $('#chControl').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+}
+
+function drawControl(rows, f) {
+  if (!chartBase()) return;
+  const st = S.cc;
+  const sub = st.scope === 'all' ? rows : st.scope.startsWith('u:') ? rows.filter(r => r.unit === st.scope.slice(2)) : rows.filter(r => r.fromWard === st.scope.slice(2));
+  const scopeName = st.scope === 'all' ? 'ทุกการจอง' : st.scope.startsWith('u:') ? unitName(st.scope.slice(2)) : st.scope.slice(2);
+  // แบ่งช่วงเวลา
+  const keyOf = d => { if (st.period === 'day') return d; const x = parseDT(d), dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+  const keys = []; for (let d = f.from; d <= f.to && keys.length < 400; d = addDays(d, 1)) { const k = keyOf(d); if (!keys.includes(k)) keys.push(k); }
+  const counts = keys.map(k => sub.filter(r => keyOf(r.createdAt.slice(0, 10)) === k).length);
+  const n = counts.length, cbar = n ? counts.reduce((a, b) => a + b, 0) / n : 0, sd = Math.sqrt(cbar);
+  const ucl = cbar + 3 * sd, lcl = Math.max(0, cbar - 3 * sd), u2 = cbar + 2 * sd;
+  // กฎตรวจจับ: เกิน UCL, ต่ำกว่า LCL, 8 จุดติดกันเหนือค่าเฉลี่ย (shift)
+  const flag = counts.map(() => '');
+  counts.forEach((v, i) => { if (v > ucl || (lcl > 0 && v < lcl)) flag[i] = 'out'; });
+  let run = 0; counts.forEach((v, i) => { run = v > cbar ? run + 1 : 0; if (run >= 8) for (let j = i - run + 1; j <= i; j++) if (!flag[j]) flag[j] = 'shift'; });
+  const outN = flag.filter(x => x === 'out').length, shiftN = flag.filter(x => x === 'shift').length;
+  const mx = Math.max(...counts, 0), mxI = counts.indexOf(mx);
+  const lab = k => { const d = parseDT(k); return (st.period === 'week' ? 'สัปดาห์ ' : '') + d.getDate() + '/' + (d.getMonth() + 1); };
+  $('#ccStats').innerHTML = [
+    ['รวม', sub.length, 'v'], ['ค่าเฉลี่ย (CL)', cbar.toFixed(2), 'b'], ['UCL', ucl.toFixed(2), 'r'], ['LCL', lcl.toFixed(2), 'g'], [st.period === 'week' ? 'สูงสุด (สัปดาห์)' : 'สูงสุด', mx + (mx ? ` (${lab(keys[mxI]).replace('สัปดาห์ ', '')})` : ''), 'a']]
+    .map(([l, v, c]) => `<div class="cs ${c}"><small>${l}</small><b>${v}</b></div>`).join('');
+  $('#ccNote').innerHTML = `<b>${esc(scopeName)}</b> · ${st.period === 'day' ? 'รายวัน' : 'รายสัปดาห์'} ${n} ช่วง · ${outN ? `<span class="bad">⚠️ เกินขีดควบคุม ${outN} ช่วง</span>` : '<span class="ok">✅ อยู่ในขีดควบคุมทุกช่วง</span>'}${shiftN ? ` · <span class="warn">📈 สูงกว่าค่าเฉลี่ยต่อเนื่อง ≥8 ช่วง (shift) ${shiftN} จุด</span>` : ''}`;
+  const col = flag.map(x => x === 'out' ? '#e11d48' : x === 'shift' ? '#f59e0b' : '#7c3aed');
+  if (S.charts.cc) S.charts.cc.destroy();
+  const cx = $('#chControl').getContext('2d');
+  const area = cx.createLinearGradient(0, 0, 0, 300); area.addColorStop(0, 'rgba(124,58,237,.22)'); area.addColorStop(1, 'rgba(124,58,237,0)');
+  const flat = (v, label, color, dash) => ({ label, data: keys.map(() => +v.toFixed(2)), borderColor: color, borderWidth: 2, borderDash: dash, pointRadius: 0, pointHoverRadius: 0, fill: false, tension: 0 });
+  S.charts.cc = new Chart(cx, {
+    type: 'line', plugins: [shadowPlugin, ccLinePlugin],
+    data: { labels: keys.map(lab), datasets: [
+      { label: 'จำนวนการจอง', data: counts, borderColor: '#7c3aed', backgroundColor: area, fill: true, tension: .25, borderWidth: 3, pointRadius: counts.map((_, i) => flag[i] ? 6.5 : 4), pointBackgroundColor: col, pointBorderColor: '#fff', pointBorderWidth: 2, pointHoverRadius: 8 },
+      flat(ucl, `UCL ${ucl.toFixed(2)}`, '#e11d48', [7, 5]), flat(u2, `+2σ ${u2.toFixed(2)}`, '#fb923c', [2, 4]), flat(cbar, `CL ${cbar.toFixed(2)}`, '#059669', []), flat(lcl, `LCL ${lcl.toFixed(2)}`, '#2563eb', [7, 5])] },
+    options: { maintainAspectRatio: false, layout: { padding: { top: 18, right: 66 } }, interaction: { mode: 'index', intersect: false },
+      scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 14, font: { size: 11.5 } } }, y: { beginAtZero: true, grace: '10%', suggestedMax: Math.ceil(ucl + 1), ticks: { precision: 0 } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 14, usePointStyle: false, padding: 12, font: { size: 12 } } },
+        tooltip: { callbacks: { afterBody: it => { const i = it[0].dataIndex; return flag[i] === 'out' ? '⚠️ เกินขีดควบคุม' : flag[i] === 'shift' ? '📈 อยู่ในช่วง shift' : ''; } } } } }
+  });
+}
+/* ป้ายชื่อเส้น CL/UCL/LCL ที่ปลายขวา */
+const ccLinePlugin = {
+  id: 'ccLines',
+  afterDatasetsDraw(c) {
+    const ctx = c.ctx, area = c.chartArea; ctx.save();
+    c.data.datasets.slice(1).forEach((ds, k) => {
+      const meta = c.getDatasetMeta(k + 1); if (meta.hidden || !meta.data.length) return;
+      const y = meta.data[meta.data.length - 1].y, name = ds.label.split(' ')[0]; if (name === '+2σ') return;
+      pill(ctx, `${name} ${ds.data[0]}`, area.right + 34, y, ds.borderColor, '#fff', 10.5);
+    });
+    ctx.restore();
+  }
+};
 
 function bedBoard(units, active) {
   return `<div class="beds">${units.map((u, i) => {
