@@ -247,10 +247,14 @@ const PAGES = {
 };
 function buildNav() {
   $('#sidebar').innerHTML = Object.entries(PAGES).filter(([, p]) => !(p.hide && p.hide()))
-    .map(([k, p]) => `<button class="nav-item" data-p="${k}"><span class="ico">${p.ico}</span>${p.t}${p.badge ? '<span class="badge hidden" id="pendBadge"></span>' : ''}</button>`).join('')
-    + `<hr style="border:0;border-top:1px solid var(--line);margin:12px 4px"><button class="nav-item" id="navPw"><span class="ico">🔑</span>เปลี่ยนรหัสผ่าน</button>`;
+    .map(([k, p]) => `<button class="nav-item" data-p="${k}" title="${p.t}"><span class="ico">${p.ico}</span><span class="t">${p.t}</span>${p.badge ? '<span class="badge hidden" id="pendBadge"></span>' : ''}</button>`).join('')
+    + `<hr style="border:0;border-top:1px solid var(--line);margin:12px 4px"><button class="nav-item" id="navPw" title="เปลี่ยนรหัสผ่าน"><span class="ico">🔑</span><span class="t">เปลี่ยนรหัสผ่าน</span></button>
+      <button class="nav-item nav-toggle" id="navMini" title="ย่อ/ขยายเมนู"><span class="ico">⇤</span><span class="t">ย่อเมนู</span></button>`;
   $$('#sidebar .nav-item[data-p]').forEach(b => b.onclick = () => go(b.dataset.p));
   $('#navPw').onclick = () => { document.body.classList.remove('nav-open'); openChangePw(false); };
+  const mini = on => { document.body.classList.toggle('nav-mini', on); $('#navMini .ico').textContent = on ? '⇥' : '⇤'; $('#navMini .t').textContent = on ? 'ขยายเมนู' : 'ย่อเมนู'; localStorage.setItem('icubed_navmini', on ? '1' : ''); };
+  mini(!!localStorage.getItem('icubed_navmini'));
+  $('#navMini').onclick = () => { mini(!document.body.classList.contains('nav-mini')); setTimeout(() => Object.values(S.charts).forEach(c => c.resize()), 320); };
   updateBadge();
 }
 function go(page, arg) {
@@ -312,7 +316,79 @@ function shade(hex, p) {
   const f = v => Math.max(0, Math.min(255, Math.round(v + (p < 0 ? v * p : (255 - v) * p))));
   return '#' + [f(r), f(g), f(b)].map(v => v.toString(16).padStart(2, '0')).join('');
 }
-function chartBase() { if (!window.Chart) return false; Chart.defaults.font.family = 'Sarabun'; Chart.defaults.font.size = 13; Chart.defaults.color = '#475569'; return true; }
+/* ตัวเลข/เปอร์เซ็นต์บนกราฟ — วาดเฉพาะที่มีพื้นที่พอ ไม่ให้ทับกัน */
+function pill(ctx, text, x, y, bg, fg, size = 12) {
+  ctx.font = `800 ${size}px Sarabun, sans-serif`;
+  const w = ctx.measureText(text).width + 12, h = size + 8;
+  ctx.fillStyle = bg; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); else ctx.rect(x - w / 2, y - h / 2, w, h);
+  ctx.fill(); ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + .5);
+}
+const valuePlugin = {
+  id: 'vals',
+  afterDatasetsDraw(c, _a, opt) {
+    if (opt && opt.off) return;
+    const ctx = c.ctx, type = c.config.type, horiz = c.options.indexAxis === 'y';
+    const stacked = c.options.scales && c.options.scales.x && c.options.scales.x.stacked;
+    ctx.save(); ctx.shadowColor = 'transparent';
+    if (type === 'doughnut' || type === 'pie' || type === 'polarArea') {
+      const ds = c.data.datasets[0], meta = c.getDatasetMeta(0);
+      const total = ds.data.reduce((a, b) => a + (+b || 0), 0);
+      if (opt && opt.empty) { ctx.restore(); return; }
+      meta.data.forEach((el, i) => {
+        const v = +ds.data[i]; if (!v || !c.getDataVisibility(i)) return;
+        const p = el.getProps(['x', 'y', 'startAngle', 'endAngle', 'innerRadius', 'outerRadius'], true);
+        const sweep = p.endAngle - p.startAngle; if (type !== 'polarArea' && sweep < .32) return;
+        const a = (p.startAngle + p.endAngle) / 2, r = type === 'polarArea' ? p.outerRadius * .62 : (p.innerRadius + p.outerRadius) / 2;
+        if (type === 'polarArea' && p.outerRadius < 28) return;
+        pill(ctx, Math.round(v * 100 / total) + '%', p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 'rgba(15,23,42,.72)', '#fff', 12);
+      });
+      if (type === 'doughnut' && opt && opt.center) {
+        const m0 = meta.data[0]; if (m0) {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#0f172a'; ctx.font = '800 30px Sarabun, sans-serif'; ctx.fillText(total.toLocaleString('th-TH'), m0.x, m0.y - 8);
+          ctx.fillStyle = '#64748b'; ctx.font = '600 12.5px Sarabun, sans-serif'; ctx.fillText(opt.center, m0.x, m0.y + 16);
+        }
+      }
+    } else if (type === 'bar') {
+      const sums = [];
+      c.data.datasets.forEach((ds, di) => {
+        const meta = c.getDatasetMeta(di); if (meta.hidden) return;
+        meta.data.forEach((el, i) => {
+          const v = +ds.data[i]; if (!v) return;
+          sums[i] = (sums[i] || 0) + v;
+          const p = el.getProps(['x', 'y', 'base', 'width', 'height'], true);
+          const len = horiz ? Math.abs(p.x - p.base) : Math.abs(p.base - p.y);
+          if (stacked) { if (len >= 17 && (horiz ? p.height : p.width) >= 18) pill(ctx, String(v), horiz ? (p.x + p.base) / 2 : p.x, horiz ? p.y : (p.y + p.base) / 2, 'rgba(255,255,255,.88)', '#1e293b', 11); }
+          else if (horiz) pill(ctx, String(v), p.x + 16, p.y, 'rgba(255,255,255,.92)', '#1e293b', 11);
+          else pill(ctx, String(v), p.x, p.y - 12, 'rgba(255,255,255,.92)', '#1e293b', 11.5);
+        });
+      });
+      if (stacked && opt && opt.totals) {
+        const meta = c.getDatasetMeta(c.data.datasets.length - 1);
+        sums.forEach((t, i) => {
+          if (!t) return;
+          let top = Infinity, right = -Infinity, cx = 0, cy = 0;
+          c.data.datasets.forEach((_, di) => { const el = c.getDatasetMeta(di).data[i]; if (!el) return; const p = el.getProps(['x', 'y'], true); top = Math.min(top, p.y); right = Math.max(right, p.x); cx = p.x; cy = p.y; });
+          if (horiz) pill(ctx, 'รวม ' + t, right + 26, cy, '#6d28d9', '#fff', 11);
+          else pill(ctx, 'รวม ' + t, cx, top - 13, '#6d28d9', '#fff', 11);
+        });
+      }
+    } else if (type === 'line') {
+      const meta = c.getDatasetMeta(0), ds = c.data.datasets[0]; if (!meta || meta.hidden) { ctx.restore(); return; }
+      const gap = meta.data.length > 1 ? Math.abs(meta.data[1].x - meta.data[0].x) : 99;
+      meta.data.forEach((el, i) => { const v = +ds.data[i]; if (!v || (gap < 22 && v < Math.max(...ds.data))) return; pill(ctx, String(v), el.x, el.y - 14, ds.borderColor, '#fff', 11); });
+    }
+    ctx.restore();
+  }
+};
+function chartBase() {
+  if (!window.Chart) return false;
+  if (!chartBase.ok) { Chart.register(valuePlugin); chartBase.ok = true; }
+  Chart.defaults.font.family = 'Sarabun'; Chart.defaults.font.size = 13; Chart.defaults.color = '#475569';
+  Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(30,27,75,.92)'; Chart.defaults.plugins.tooltip.padding = 10; Chart.defaults.plugins.tooltip.cornerRadius = 10;
+  return true;
+}
 
 function helloHTML(stats) {
   const h = new Date().getHours(), greet = h < 12 ? 'สวัสดีตอนเช้าค่ะ' : h < 17 ? 'สวัสดีตอนบ่ายค่ะ' : 'สวัสดีตอนเย็นค่ะ';
@@ -444,7 +520,7 @@ function reasonCounts(rows) {
   rows.filter(r => CLOSED_NEG.includes(r.status) && r.reason).forEach(r => { m[r.reason] = (m[r.reason] || 0) + 1; });
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
-const PALETTE = ['#14b8a6', '#f59e0b', '#3b82f6', '#f43f5e', '#8b5cf6', '#22c55e', '#ec4899', '#06b6d4', '#64748b', '#f97316'];
+const PALETTE = ['#8b5cf6', '#3b82f6', '#10b981', '#06b6d4', '#a855f7', '#22c55e', '#6366f1', '#14b8a6', '#f59e0b', '#f43f5e'];
 
 function drawDashCharts(rows, f) {
   if (!chartBase()) return;
@@ -456,13 +532,13 @@ function drawDashCharts(rows, f) {
   S.charts.unit = new Chart(cu, {
     type: 'bar', plugins: [shadowPlugin],
     data: { labels: units.map(u => u.name), datasets: Object.keys(STATUS).map(st => ({ label: STATUS[st].t, backgroundColor: grad(cu, STATUS[st].color), borderRadius: 6, borderSkipped: false, maxBarThickness: 46, data: units.map(u => rows.filter(r => r.unit === u.code && r.status === st).length) })) },
-    options: { maintainAspectRatio: false, scales: { x: { stacked: true, grid: { display: false }, ticks: xTicks }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: legend() } }
+    options: { maintainAspectRatio: false, layout: { padding: { top: 22 } }, scales: { x: { stacked: true, grid: { display: false }, ticks: xTicks }, y: { stacked: true, beginAtZero: true, grace: '12%', ticks: { precision: 0 } } }, plugins: { legend: legend(), vals: { totals: true } } }
   });
   const rc = reasonCounts(rows);
   S.charts.reason = new Chart($('#chReason'), {
     type: 'doughnut', plugins: [shadowPlugin],
-    data: { labels: rc.length ? rc.map(x => `${x[0]} (${x[1]})`) : ['ยังไม่มีข้อมูล'], datasets: [{ data: rc.length ? rc.map(x => x[1]) : [1], backgroundColor: rc.length ? PALETTE : ['#e2e8f0'], borderWidth: 3, borderColor: '#fff', hoverOffset: 14 }] },
-    options: { maintainAspectRatio: false, cutout: '58%', layout: { padding: 12 }, plugins: { legend: legend('right') } }
+    data: { labels: rc.length ? rc.map(x => `${x[0]} · ${x[1]} (${pct(x[1], rc.reduce((a, b) => a + b[1], 0))}%)`) : ['ยังไม่มีข้อมูล'], datasets: [{ data: rc.length ? rc.map(x => x[1]) : [1], backgroundColor: rc.length ? PALETTE : ['#e2e8f0'], borderWidth: 3, borderColor: '#fff', hoverOffset: 14 }] },
+    options: { maintainAspectRatio: false, cutout: '56%', layout: { padding: 12 }, plugins: { legend: legend('right'), vals: { center: 'ไม่รับ/ยกเลิก', empty: !rc.length } } }
   });
   const days = []; for (let d = f.from; d <= f.to && days.length < 400; d = addDays(d, 1)) days.push(d);
   const ct = $('#chTrend').getContext('2d');
@@ -477,7 +553,7 @@ function drawDashCharts(rows, f) {
         { label: 'ไม่รับ/ยกเลิก', data: days.map(d => rows.filter(r => CLOSED_NEG.includes(r.status) && r.createdAt.startsWith(d)).length), borderColor: '#f43f5e', tension: .35, pointRadius: 2.5, borderWidth: 3 }
       ]
     },
-    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false }, ticks: xTicks }, y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: legend() } }
+    options: { maintainAspectRatio: false, layout: { padding: { top: 18 } }, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false }, ticks: xTicks }, y: { beginAtZero: true, grace: '15%', ticks: { precision: 0 } } }, plugins: { legend: legend() } }
   });
   // ช่วงเวลา (4 ชั่วโมง/ช่วง เพื่อไม่ให้ป้ายแน่น)
   const slots = ['00-04', '04-08', '08-12', '12-16', '16-20', '20-24'];
@@ -485,14 +561,14 @@ function drawDashCharts(rows, f) {
   S.charts.hour = new Chart(hc, {
     type: 'bar', plugins: [shadowPlugin],
     data: { labels: slots.map(x => x + ' น.'), datasets: [{ label: 'จำนวนจอง', data: slots.map((_, i) => rows.filter(r => { const d = parseDT(r.createdAt); return d && Math.floor(d.getHours() / 4) === i; }).length), backgroundColor: grad(hc, '#8b5cf6'), borderRadius: 8, maxBarThickness: 40 }] },
-    options: { maintainAspectRatio: false, scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, font: { size: 11 } } }, y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } }
+    options: { maintainAspectRatio: false, layout: { padding: { top: 20 } }, scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, font: { size: 11 } } }, y: { beginAtZero: true, grace: '12%', ticks: { precision: 0 } } }, plugins: { legend: { display: false } } }
   });
   const wm = {}; rows.forEach(r => wm[r.fromWard] = (wm[r.fromWard] || 0) + 1);
   const wl = Object.entries(wm).sort((a, b) => b[1] - a[1]).slice(0, 6);
   S.charts.ward = new Chart($('#chWard'), {
     type: 'polarArea', plugins: [shadowPlugin],
-    data: { labels: wl.length ? wl.map(x => x[0]) : ['ยังไม่มีข้อมูล'], datasets: [{ data: wl.length ? wl.map(x => x[1]) : [1], backgroundColor: (wl.length ? PALETTE : ['#e2e8f0']).map(c => c + 'cc'), borderColor: '#fff', borderWidth: 2 }] },
-    options: { maintainAspectRatio: false, scales: { r: { ticks: { display: false }, grid: { color: '#e2e8f0' } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 8, font: { size: 11.5 } } } } }
+    data: { labels: wl.length ? wl.map(x => `${x[0]} ${pct(x[1], rows.length)}%`) : ['ยังไม่มีข้อมูล'], datasets: [{ data: wl.length ? wl.map(x => x[1]) : [1], backgroundColor: (wl.length ? PALETTE : ['#e2e8f0']).map(c => c + 'cc'), borderColor: '#fff', borderWidth: 2 }] },
+    options: { maintainAspectRatio: false, scales: { r: { ticks: { display: false }, grid: { color: '#e2e8f0' } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 8, font: { size: 11.5 } } }, vals: { empty: !wl.length } } }
   });
   const ru = units.filter(u => rows.some(r => r.unit === u.code));
   const rc2 = $('#chResp').getContext('2d');
@@ -501,7 +577,7 @@ function drawDashCharts(rows, f) {
     data: { labels: ru.map(u => u.name), datasets: [
       { label: 'จอง→ตอบกลับ', data: ru.map(u => +(avg(rows.filter(r => r.unit === u.code && r.respondAt).map(r => hrs(r.createdAt, r.respondAt))) || 0).toFixed(1)), backgroundColor: '#06b6d4', borderRadius: 6, maxBarThickness: 16 },
       { label: 'จอง→ได้เตียง', data: ru.map(u => +(avg(rows.filter(r => r.unit === u.code && r.admitAt).map(r => hrs(r.createdAt, r.admitAt))) || 0).toFixed(1)), backgroundColor: '#f59e0b', borderRadius: 6, maxBarThickness: 16 }] },
-    options: { maintainAspectRatio: false, indexAxis: 'y', scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { font: { size: 12 } } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 10, font: { size: 11.5 } } } } }
+    options: { maintainAspectRatio: false, indexAxis: 'y', layout: { padding: { right: 26 } }, scales: { x: { beginAtZero: true, grace: '18%' }, y: { grid: { display: false }, ticks: { font: { size: 12 } } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, padding: 10, font: { size: 11.5 } } } } }
   });
 }
 
@@ -1198,8 +1274,8 @@ async function pgReport() {
     const cx = $('#chRU').getContext('2d');
     S.charts.ru = new Chart(cx, {
       type: 'bar', plugins: [shadowPlugin],
-      data: { labels: units.map(u => u.name), datasets: rc.map(([r], i) => ({ label: r, backgroundColor: PALETTE[i % PALETTE.length], borderRadius: 7, borderSkipped: false, data: units.map(u => all.filter(x => x.unit === u.code && CLOSED_NEG.includes(x.status) && x.reason === r).length) })) },
-      options: { maintainAspectRatio: false, indexAxis: 'y', scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true, grid: { display: false } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } } } }
+      data: { labels: units.map(u => u.name), datasets: rc.map(([r], i) => ({ label: r, backgroundColor: PALETTE[i % PALETTE.length], borderRadius: 7, borderSkipped: false, barPercentage: .75, categoryPercentage: .9, data: units.map(u => all.filter(x => x.unit === u.code && CLOSED_NEG.includes(x.status) && x.reason === r).length) })) },
+      options: { maintainAspectRatio: false, indexAxis: 'y', layout: { padding: { right: 44 } }, scales: { x: { stacked: true, grace: '15%', ticks: { precision: 0 } }, y: { stacked: true, grid: { display: false } } }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } }, vals: { totals: true } } }
     });
   } else if ($('#chRU')) $('#chRU').parentElement.innerHTML = '<div class="empty">ยังไม่มีข้อมูล</div>';
 }
