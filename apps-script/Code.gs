@@ -23,25 +23,29 @@ var SCHEMA = {
     'patientName', 'age', 'hn', 'an', 'bed', 'diagnosis', 'underlying', 'bookAt', 'requestDoctor',
     'summary', 'formJson', 'status',
     'respondAt', 'respondBy', 'plannedBed', 'plannedAt', 'reason', 'reasonOther', 'responseNote',
-    'admitAt', 'admitBy', 'dischargeAt', 'dischargeReason', 'dischargeBy', 'cancelAt', 'cancelBy', 'updatedAt'],
+    'admitAt', 'admitBy', 'dischargeAt', 'dischargeReason', 'dischargeBy', 'cancelAt', 'cancelBy', 'updatedAt',
+    'source', 'icuBed', 'losReason', 'losReasonOther', 'losNote', 'losAt', 'losBy'],
   Users: ['username', 'passwordHash', 'salt', 'displayName', 'role', 'unit', 'active', 'mustChange', 'updatedAt'],
-  Units: ['code', 'name', 'fullName', 'capacity', 'occupied', 'active', 'updatedAt', 'updatedBy'],
+  Units: ['code', 'name', 'fullName', 'capacity', 'occupied', 'active', 'updatedAt', 'updatedBy', 'losLimit'],
+  LosReasons: ['reason', 'active'],
   Reasons: ['reason', 'active'],
   Logs: ['time', 'username', 'action', 'bookingId', 'detail'],
   Signatures: ['bookingId', 'field', 'name', 'img', 'signedAt', 'signedBy']
 };
 
 /* ---------- ชื่อชีท / ชื่อคอลัมน์ / ค่าในชีท เป็นภาษาไทย ---------- */
-var SHEET_TH = { Bookings: 'ใบจองเตียง', Users: 'ผู้ใช้งาน', Units: 'หน่วย ICU', Reasons: 'เหตุผลการไม่รับ', Logs: 'ประวัติการใช้งาน', Signatures: 'ลายเซ็น' };
+var SHEET_TH = { Bookings: 'ใบจองเตียง', Users: 'ผู้ใช้งาน', Units: 'หน่วย ICU', Reasons: 'เหตุผลการไม่รับ', Logs: 'ประวัติการใช้งาน', Signatures: 'ลายเซ็น', LosReasons: 'สาเหตุครองเตียงนาน' };
 var LABEL_TH = {
   Bookings: { id: 'เลขที่ใบจอง', createdAt: 'วันเวลาที่บันทึก', createdBy: 'ผู้บันทึก', fromWard: 'หน่วยงานที่ขอจอง', unit: 'ICU ที่จอง', priority: 'ความเร่งด่วน',
     patientName: 'ชื่อ-สกุล ผู้ป่วย', age: 'อายุ', hn: 'HN', an: 'AN', bed: 'เตียงเดิม', diagnosis: 'Diagnosis', underlying: 'Underlying disease', bookAt: 'วันเวลาที่จอง', requestDoctor: 'แพทย์ผู้จอง',
     summary: 'รายละเอียดใบจอง', formJson: 'ข้อมูลแบบฟอร์ม (ระบบ)', status: 'สถานะ',
     respondAt: 'ตอบกลับเมื่อ', respondBy: 'ตอบกลับโดย', plannedBed: 'เตียงที่จัดให้', plannedAt: 'นัดย้าย', reason: 'เหตุผลไม่รับ/ยกเลิก', reasonOther: 'เหตุผลเพิ่มเติม', responseNote: 'หมายเหตุ ICU',
-    admitAt: 'รับเข้า ICU เมื่อ', admitBy: 'รับเข้าโดย', dischargeAt: 'ย้ายออกเมื่อ', dischargeReason: 'เหตุผลการย้ายออก', dischargeBy: 'ผู้ส่งออก', cancelAt: 'ยกเลิกเมื่อ', cancelBy: 'ยกเลิกโดย', updatedAt: 'แก้ไขล่าสุด' },
+    admitAt: 'รับเข้า ICU เมื่อ', admitBy: 'รับเข้าโดย', dischargeAt: 'ย้ายออกเมื่อ', dischargeReason: 'เหตุผลการย้ายออก', dischargeBy: 'ผู้ส่งออก', cancelAt: 'ยกเลิกเมื่อ', cancelBy: 'ยกเลิกโดย', updatedAt: 'แก้ไขล่าสุด',
+    source: 'ที่มา', icuBed: 'เตียง ICU', losReason: 'สาเหตุครองเตียงนาน', losReasonOther: 'สาเหตุครองเตียงนาน (ระบุ)', losNote: 'หมายเหตุครองเตียง', losAt: 'บันทึกสาเหตุเมื่อ', losBy: 'บันทึกสาเหตุโดย' },
   Users: { username: 'ชื่อผู้ใช้', passwordHash: 'รหัสผ่าน (เข้ารหัส)', salt: 'salt (ระบบ)', displayName: 'ชื่อที่แสดง', role: 'สิทธิ์', unit: 'หน่วยงาน', active: 'สถานะบัญชี', mustChange: 'รหัสผ่าน', updatedAt: 'แก้ไขล่าสุด' },
-  Units: { code: 'รหัสหน่วย', name: 'ชื่อหน่วย', fullName: 'ชื่อเต็ม', capacity: 'จำนวนเตียงทั้งหมด', occupied: 'เตียงที่ใช้อยู่', active: 'สถานะ', updatedAt: 'แก้ไขล่าสุด', updatedBy: 'แก้ไขโดย' },
+  Units: { code: 'รหัสหน่วย', name: 'ชื่อหน่วย', fullName: 'ชื่อเต็ม', capacity: 'จำนวนเตียงทั้งหมด', occupied: 'เตียงที่ใช้อยู่', active: 'สถานะ', updatedAt: 'แก้ไขล่าสุด', updatedBy: 'แก้ไขโดย', losLimit: 'เกณฑ์ครองเตียงนาน (วัน)' },
   Reasons: { reason: 'เหตุผล', active: 'สถานะ' },
+  LosReasons: { reason: 'สาเหตุ', active: 'สถานะ' },
   Logs: { time: 'เวลา', username: 'ผู้ใช้', action: 'การกระทำ', bookingId: 'เลขที่ใบจอง', detail: 'รายละเอียด' },
   Signatures: { bookingId: 'เลขที่ใบจอง', field: 'ช่องลายเซ็น', name: 'ชื่อผู้ลงนาม', img: 'รูปลายเซ็น (ระบบ)', signedAt: 'ลงนามเมื่อ', signedBy: 'บันทึกโดย' }
 };
@@ -51,15 +55,17 @@ var VALUE_TH = {
   role: { admin: 'ผู้ดูแลระบบ', icu: 'หน่วย ICU', ward: 'หอผู้ป่วย/หน่วยงาน', viewer: 'ผู้บริหาร' },
   active: { Y: 'ใช้งาน', N: 'ปิดใช้งาน' },
   mustChange: { Y: 'ต้องเปลี่ยนรหัส', N: 'เปลี่ยนแล้ว' },
+  source: { booking: 'จองผ่านระบบ', direct: 'รับตรง (ไม่ผ่านการจอง)' },
   field: { requestDoctor: 'แพทย์ผู้จอง', receiver: 'ผู้รับข้อมูล (ICU)', sender: 'ผู้ส่งออก (ICU)', informant: 'ผู้ให้ข้อมูล', informant1: 'ผู้ให้ข้อมูล (หัตถการ)', informant2: 'ผู้ให้ข้อมูล (ส่วนที่ 2)', nurse: 'Nurse' },
   action: { login: 'เข้าสู่ระบบ', createBooking: 'จองเตียง', updateBooking: 'แก้ไขใบจอง', cancelBooking: 'ยกเลิกการจอง', accept: 'ตอบรับ', reject: 'ไม่รับ', admit: 'รับเข้า ICU',
-    discharge: 'ย้ายออก', updateUnit: 'ปรับจำนวนเตียง', createUser: 'เพิ่มผู้ใช้', updateUser: 'แก้ไขผู้ใช้', saveReasons: 'แก้ไขเหตุผล', changePassword: 'เปลี่ยนรหัสผ่าน' }
+    discharge: 'ย้ายออก', updateUnit: 'ปรับจำนวนเตียง', createUser: 'เพิ่มผู้ใช้', updateUser: 'แก้ไขผู้ใช้', saveReasons: 'แก้ไขเหตุผล', changePassword: 'เปลี่ยนรหัสผ่าน',
+    directAdmit: 'รับผู้ป่วยตรง', moveBed: 'ย้ายเตียง', setLos: 'บันทึกสาเหตุครองเตียงนาน', saveLosReasons: 'แก้ไขสาเหตุครองเตียงนาน' }
 };
 // สีพาสเทล: หัวคอลัมน์ (เข้ม) / แถวข้อมูล (อ่อน) วนตามลำดับคอลัมน์
 var PASTEL_HEAD = ['#9fd8f5', '#b5e6b5', '#ffd59e', '#d7bdf2', '#a7e6e1', '#f9b9cf', '#cfe6a3', '#fff2a1', '#bcc7f7', '#f7c6a8'];
 var PASTEL_ROW = ['#eef8fd', '#f0faf0', '#fff7ec', '#f7f0fd', '#ecfaf8', '#fdf0f5', '#f6fbec', '#fffcea', '#f0f2fe', '#fdf3ec'];
-var TAB_COLOR = { Bookings: '#0d9488', Users: '#7c3aed', Units: '#2563eb', Reasons: '#e11d48', Logs: '#64748b', Signatures: '#d97706' };
-var COL_WIDTH = { summary: 320, formJson: 160, img: 140, diagnosis: 240, underlying: 180, patientName: 170, fullName: 300, detail: 320, passwordHash: 120, salt: 90, reasonOther: 180, responseNote: 180, fromWard: 150, dischargeReason: 170 };
+var TAB_COLOR = { Bookings: '#0d9488', Users: '#7c3aed', Units: '#2563eb', Reasons: '#e11d48', Logs: '#64748b', Signatures: '#d97706', LosReasons: '#16a34a' };
+var COL_WIDTH = { summary: 320, formJson: 160, img: 140, diagnosis: 240, underlying: 180, patientName: 170, fullName: 300, detail: 320, passwordHash: 120, salt: 90, reasonOther: 180, responseNote: 180, fromWard: 150, dischargeReason: 170, losReason: 200, losReasonOther: 180, losNote: 200 };
 
 var REV_ = {};
 function encode_(k, v) { var m = VALUE_TH[k]; return m && m.hasOwnProperty(v) ? m[v] : v; }
@@ -84,6 +90,11 @@ var DEFAULT_UNITS = [
 ];
 
 var DEFAULT_REASONS = ['อาการดีขึ้น', 'OFF ETT แล้ว', 'NR', 'ย้าย IM', 'D/C', 'ไม่สมัครอยู่'];
+var DEFAULT_LOS_REASONS = ['รอหอผู้ป่วยรับย้าย', 'หย่าเครื่องช่วยหายใจไม่ได้', 'ติดเชื้อ/ภาวะแทรกซ้อน', 'อาการไม่คงที่', 'รอผ่าตัด/หัตถการ', 'รอญาติตัดสินใจ/ส่งต่อ'];
+// เกณฑ์ครองเตียงนาน (วัน) — อ้างอิง: Persistent critical illness ≥10 วัน (Iwashyna 2016; Nakai 2025)
+// และหลังผ่าตัดหัวใจ ICU stay >48 ชม. สัมพันธ์กับอัตราตายที่สูงขึ้น (Crit Care Med 2019) — ปรับรายหน่วยได้
+var DEFAULT_LOS_LIMIT = 10;
+var UNIT_LOS_LIMIT = { CVT: 3 };
 var DISCHARGE_REASONS = ['หายดีขึ้น', 'ต้องการเตียงสำหรับผู้ป่วยอื่น', 'ส่งต่อ (Refer)', 'เสียชีวิต'];
 var ROLES = ['admin', 'icu', 'ward', 'viewer'];
 var ACTIVE_STATUS = ['PENDING', 'ACCEPTED'];
@@ -139,7 +150,13 @@ var ROUTES = {
   listUsers: listUsers_,
   saveUser: saveUser_,
   saveReasons: saveReasons_,
-  getLogs: getLogs_
+  getLogs: getLogs_,
+  directAdmit: directAdmit_,
+  moveBed: moveBed_,
+  setLos: setLos_,
+  bedMap: bedMap_,
+  census: census_,
+  saveLosReasons: saveLosReasons_
 };
 
 /* =========================== Setup =========================== */
@@ -174,6 +191,9 @@ function setup() {
       insert_(units, { code: u[0], name: u[1], fullName: u[2], capacity: u[3], occupied: 0, active: 'Y', updatedAt: now_(), updatedBy: 'setup' });
     });
   }
+  units.rows.forEach(function (r) { if (!r.losLimit) update_(units, r, { losLimit: UNIT_LOS_LIMIT[r.code] || DEFAULT_LOS_LIMIT }); });
+  var losR = table_('LosReasons');
+  if (!losR.rows.length) DEFAULT_LOS_REASONS.forEach(function (r) { insert_(losR, { reason: r, active: 'Y' }); });
   var reasons = table_('Reasons');
   if (!reasons.rows.length) {
     DEFAULT_REASONS.forEach(function (r) { insert_(reasons, { reason: r, active: 'Y' }); });
@@ -364,6 +384,7 @@ function init_(u) {
     units: listUnits_(),
     reasons: table_('Reasons').rows.filter(function (r) { return r.active !== 'N'; }).map(function (r) { return r.reason; }),
     dischargeReasons: DISCHARGE_REASONS,
+    losReasons: table_('LosReasons').rows.filter(function (r) { return r.active !== 'N'; }).map(function (r) { return r.reason; }),
     serverTime: now_()
   };
 }
@@ -384,9 +405,13 @@ function changePassword_(u, req) {
 
 /* =========================== Units =========================== */
 
-function listUnits_() {
+// จำนวนเตียงที่ใช้ = ผู้ป่วยที่อยู่ใน ICU จริง (สถานะรับเข้า) ทั้งจองผ่านระบบและรับตรง
+function listUnits_(bookings) {
+  var occ = {};
+  (bookings || table_('Bookings').rows).forEach(function (b) { if (b.status === 'ADMITTED') occ[b.unit] = (occ[b.unit] || 0) + 1; });
   return table_('Units').rows.filter(function (r) { return r.active !== 'N'; }).map(function (r) {
-    return { code: r.code, name: r.name, fullName: r.fullName, capacity: Number(r.capacity) || 0, occupied: Number(r.occupied) || 0, updatedAt: r.updatedAt, updatedBy: r.updatedBy };
+    return { code: r.code, name: r.name, fullName: r.fullName, capacity: Number(r.capacity) || 0, occupied: occ[r.code] || 0,
+      losLimit: Number(r.losLimit) || DEFAULT_LOS_LIMIT, updatedAt: r.updatedAt, updatedBy: r.updatedBy };
   });
 }
 
@@ -397,10 +422,14 @@ function updateUnit_(u, req) {
     var t = table_('Units');
     var r = t.rows.filter(function (x) { return x.code === code; })[0];
     if (!r) throw fail_('ไม่พบหน่วยงาน');
-    var cap = Math.max(0, parseInt(req.capacity, 10) || 0);
-    var occ = Math.max(0, Math.min(cap, parseInt(req.occupied, 10) || 0));
-    update_(t, r, { capacity: cap, occupied: occ, updatedAt: now_(), updatedBy: u.username });
-    log_(u, 'updateUnit', '', code + ' เตียงทั้งหมด ' + cap + ' ใช้อยู่ ' + occ);
+    var cap = Math.max(1, Math.min(60, parseInt(req.capacity, 10) || 0));
+    var inUse = table_('Bookings').rows.filter(function (b) { return b.unit === code && b.status === 'ADMITTED'; });
+    if (inUse.length > cap) throw fail_('มีผู้ป่วยอยู่ ' + inUse.length + ' ราย ไม่สามารถลดจำนวนเตียงต่ำกว่านี้ได้');
+    var high = inUse.filter(function (b) { return Number(b.icuBed) > cap; })[0];
+    if (high) throw fail_('เตียง ' + high.icuBed + ' ยังมีผู้ป่วย กรุณาย้ายเตียงก่อนลดจำนวนเตียง');
+    var lim = Math.max(1, Math.min(90, parseInt(req.losLimit, 10) || DEFAULT_LOS_LIMIT));
+    update_(t, r, { capacity: cap, losLimit: lim, occupied: inUse.length, updatedAt: now_(), updatedBy: u.username });
+    log_(u, 'updateUnit', '', code + ' เตียงทั้งหมด ' + cap + ' · เกณฑ์ครองเตียงนาน ' + lim + ' วัน');
     return listUnits_();
   });
 }
@@ -552,7 +581,7 @@ function createBooking_(u, req) {
     var id = prefix + ('00' + seq).slice(-3);
     var o = bookingFields_(d);
     o.id = id; o.createdAt = now_(); o.createdBy = u.username; o.fromWard = fromWard; o.unit = unit;
-    o.status = 'PENDING'; o.updatedAt = o.createdAt;
+    o.status = 'PENDING'; o.updatedAt = o.createdAt; o.source = 'booking';
     insert_(t, o);
     saveSigs_(u, id, d.signatures);
     log_(u, 'createBooking', id, unit + ' / ' + o.patientName + ' / HN ' + o.hn);
@@ -629,13 +658,13 @@ function admit_(u, req) {
     var t = table_('Bookings'), b = findBooking_(t, req.id);
     if (!isUnitStaff_(u, b)) throw fail_('บันทึกได้เฉพาะเจ้าหน้าที่ ' + b.unit);
     if (ACTIVE_STATUS.indexOf(b.status) < 0) throw fail_('รายการนี้ไม่ได้อยู่ในสถานะที่รับเข้าได้');
-    var ts = now_();
-    update_(t, b, { status: 'ADMITTED', admitAt: normDT_(req.admitAt) || ts.slice(0, 16), admitBy: u.username,
-      respondAt: b.respondAt || ts, respondBy: b.respondBy || u.username,
-      plannedBed: str_(req.bed, 30) || b.plannedBed, updatedAt: ts });
-    adjustOcc_(b.unit, +1, u);
+    var ts = now_(), bed = checkBed_(t, b.unit, req.icuBed, b.id);
+    var at = normDT_(req.admitAt) || ts.slice(0, 16);
+    if (at.slice(0, 10) < b.createdAt.slice(0, 10)) throw fail_('วันรับเข้าต้องไม่ก่อนวันจอง');
+    update_(t, b, { status: 'ADMITTED', admitAt: at, admitBy: u.username, icuBed: bed, source: b.source || 'booking',
+      respondAt: b.respondAt || ts, respondBy: b.respondBy || u.username, plannedBed: 'เตียง ' + bed, updatedAt: ts });
     if (req.sig && req.sig.img) saveSigs_(u, b.id, { receiver: req.sig });
-    log_(u, 'admit', b.id, 'เตียง ' + (req.bed || b.plannedBed));
+    log_(u, 'admit', b.id, b.unit + ' เตียง ' + bed);
     return true;
   });
 }
@@ -647,12 +676,135 @@ function discharge_(u, req) {
     var t = table_('Bookings'), b = findBooking_(t, req.id);
     if (!isUnitStaff_(u, b)) throw fail_('บันทึกได้เฉพาะเจ้าหน้าที่ ' + b.unit);
     if (b.status !== 'ADMITTED') throw fail_('ผู้ป่วยรายนี้ไม่ได้อยู่ในสถานะรับเข้า ICU');
-    update_(t, b, { status: 'DISCHARGED', dischargeAt: normDT_(req.dischargeAt) || now_().slice(0, 16), dischargeReason: reason,
-      dischargeBy: req.sig ? str_(req.sig.name, 120) : '', updatedAt: now_() });
+    var dc = normDT_(req.dischargeAt) || now_().slice(0, 16);
+    if (b.admitAt && dc < b.admitAt) throw fail_('วันย้ายออกต้องไม่ก่อนวันรับเข้า (' + b.admitAt + ')');
+    var p = { status: 'DISCHARGED', dischargeAt: dc, dischargeReason: reason, dischargeBy: req.sig ? str_(req.sig.name, 120) : '', updatedAt: now_() };
+    if (req.losReason) { var lr = losCheck_(req); p.losReason = lr.reason; p.losReasonOther = lr.other; p.losNote = str_(req.losNote, 500); p.losAt = now_(); p.losBy = u.username; }
+    update_(t, b, p);
     if (req.sig) saveSigs_(u, b.id, { sender: req.sig });
-    adjustOcc_(b.unit, -1, u);
     log_(u, 'discharge', b.id, reason);
     return true;
+  });
+}
+
+/* =========================== ผังเตียง / ครองเตียง =========================== */
+
+// ตรวจเลขเตียง: ต้องอยู่ในช่วง 1..จำนวนเตียง และไม่มีผู้ป่วยอื่นอยู่
+function checkBed_(t, unit, bedNo, selfId) {
+  var un = listUnits_(t.rows).filter(function (x) { return x.code === unit; })[0];
+  if (!un) throw fail_('ไม่พบหน่วย ICU');
+  var n = parseInt(bedNo, 10);
+  if (!n || n < 1 || n > un.capacity) throw fail_('กรุณาเลือกเตียง 1–' + un.capacity);
+  var busy = t.rows.filter(function (b) { return b.unit === unit && b.status === 'ADMITTED' && Number(b.icuBed) === n && b.id !== selfId; })[0];
+  if (busy) throw fail_('เตียง ' + n + ' มีผู้ป่วยอยู่แล้ว (' + busy.patientName + ')');
+  return String(n);
+}
+function losCheck_(req) {
+  var r = str_(req.losReason, 100), o = str_(req.losReasonOther, 300);
+  if (!r) throw fail_('กรุณาเลือกสาเหตุการครองเตียงนาน');
+  if (r === 'อื่นๆ' && !o) throw fail_('กรุณาระบุสาเหตุอื่นๆ');
+  return { reason: r, other: o };
+}
+function phiOK_(u, unit) { return u.role === 'admin' || u.role === 'viewer' || (u.role === 'icu' && u.unit === unit); }
+function patientView_(u, b) {
+  var ok = phiOK_(u, b.unit);
+  return { id: b.id, unit: b.unit, icuBed: b.icuBed, status: b.status, source: b.source || 'booking', fromWard: b.fromWard, createdAt: b.createdAt,
+    admitAt: b.admitAt, dischargeAt: b.dischargeAt, dischargeReason: b.dischargeReason, priority: b.priority,
+    losReason: b.losReason, losReasonOther: b.losReasonOther, losNote: ok ? b.losNote : '',
+    patientName: ok ? b.patientName : 'ผู้ป่วย', hn: ok ? b.hn : '', an: ok ? b.an : '', age: ok ? b.age : '', diagnosis: ok ? b.diagnosis : '', phi: ok };
+}
+
+// รับผู้ป่วยเข้า ICU โดยไม่ผ่านการจอง (รับตรงจาก OR/ER/Refer หรือผู้ป่วยที่อยู่ก่อนเริ่มใช้ระบบ)
+function directAdmit_(u, req) {
+  var d = req.data || {};
+  var unit = u.role === 'admin' ? str_(d.unit, 20) : u.unit;
+  if (!(u.role === 'admin' || (u.role === 'icu' && u.unit === unit))) throw fail_('รับผู้ป่วยได้เฉพาะเจ้าหน้าที่ ICU ของหน่วยนั้น');
+  if (!str_(d.patientName)) throw fail_('กรุณากรอกชื่อผู้ป่วย');
+  if (!str_(d.hn)) throw fail_('กรุณากรอก HN');
+  if (!str_(d.diagnosis)) throw fail_('กรุณากรอก Diagnosis');
+  var at = normDT_(d.admitAt) || now_().slice(0, 16);
+  if (at > now_().slice(0, 16)) throw fail_('วันรับเข้าต้องไม่เป็นวันในอนาคต');
+  return withLock_(function () {
+    var t = table_('Bookings');
+    var bed = checkBed_(t, unit, d.icuBed, '');
+    var dup = t.rows.filter(function (b) { return b.hn === str_(d.hn) && b.status === 'ADMITTED'; })[0];
+    if (dup) throw fail_('HN ' + d.hn + ' อยู่ใน ' + dup.unit + ' เตียง ' + dup.icuBed + ' แล้ว');
+    var prefix = 'AD' + Utilities.formatDate(new Date(), CONFIG.TZ, 'yyMMdd') + '-';
+    var id = prefix + ('00' + (t.rows.filter(function (b) { return b.id.indexOf(prefix) === 0; }).length + 1)).slice(-3);
+    var ts = now_();
+    insert_(t, { id: id, createdAt: ts, createdBy: u.username, fromWard: str_(d.fromWard, 80) || 'รับตรง', unit: unit, priority: 'normal',
+      patientName: str_(d.patientName, 120), age: str_(d.age, 20), hn: str_(d.hn, 30), an: str_(d.an, 30), bed: '', diagnosis: str_(d.diagnosis, 1000),
+      underlying: str_(d.underlying, 1000), bookAt: at, requestDoctor: str_(d.doctor, 120), summary: 'รับตรง: ' + (str_(d.fromWard, 80) || '-') + (d.note ? '\n' + str_(d.note, 500) : ''),
+      formJson: '{}', status: 'ADMITTED', admitAt: at, admitBy: u.username, plannedBed: 'เตียง ' + bed, responseNote: str_(d.note, 500), updatedAt: ts, source: 'direct', icuBed: bed });
+    log_(u, 'directAdmit', id, unit + ' เตียง ' + bed + ' / ' + d.patientName);
+    return { id: id };
+  });
+}
+
+function moveBed_(u, req) {
+  return withLock_(function () {
+    var t = table_('Bookings'), b = findBooking_(t, req.id);
+    if (!isUnitStaff_(u, b)) throw fail_('ย้ายเตียงได้เฉพาะเจ้าหน้าที่ ' + b.unit);
+    if (b.status !== 'ADMITTED') throw fail_('ผู้ป่วยไม่ได้อยู่ใน ICU');
+    var old = b.icuBed, bed = checkBed_(t, b.unit, req.icuBed, b.id);
+    update_(t, b, { icuBed: bed, plannedBed: 'เตียง ' + bed, updatedAt: now_() });
+    log_(u, 'moveBed', b.id, 'เตียง ' + (old || '-') + ' → ' + bed);
+    return true;
+  });
+}
+
+function setLos_(u, req) {
+  var r = losCheck_(req);
+  return withLock_(function () {
+    var t = table_('Bookings'), b = findBooking_(t, req.id);
+    if (!isUnitStaff_(u, b)) throw fail_('บันทึกได้เฉพาะเจ้าหน้าที่ ' + b.unit);
+    if (['ADMITTED', 'DISCHARGED'].indexOf(b.status) < 0) throw fail_('ผู้ป่วยรายนี้ยังไม่ได้รับเข้า ICU');
+    update_(t, b, { losReason: r.reason, losReasonOther: r.other, losNote: str_(req.losNote, 500), losAt: now_(), losBy: u.username, updatedAt: now_() });
+    log_(u, 'setLos', b.id, r.reason + ' ' + r.other);
+    return true;
+  });
+}
+
+// ผังเตียงปัจจุบันของทุกหน่วย (หรือหน่วยที่เลือก)
+function bedMap_(u, req) {
+  var rows = table_('Bookings').rows, units = listUnits_(rows);
+  if (req.unit) units = units.filter(function (x) { return x.code === req.unit; });
+  return units.map(function (un) {
+    var inUnit = rows.filter(function (b) { return b.unit === un.code && b.status === 'ADMITTED'; });
+    var beds = [];
+    for (var i = 1; i <= un.capacity; i++) {
+      var p = inUnit.filter(function (b) { return Number(b.icuBed) === i; })[0];
+      beds.push({ no: i, patient: p ? patientView_(u, p) : null });
+    }
+    return { unit: un, beds: beds,
+      unassigned: inUnit.filter(function (b) { var n = Number(b.icuBed); return !n || n > un.capacity; }).map(function (b) { return patientView_(u, b); }),
+      waiting: rows.filter(function (b) { return b.unit === un.code && b.status === 'ACCEPTED'; }).map(function (b) { return patientView_(u, b); }) };
+  });
+}
+
+// ข้อมูลสำหรับคำนวณอัตราครองเตียง: ผู้ป่วยที่อยู่ใน ICU ช่วงใดช่วงหนึ่งของช่วงวันที่
+function census_(u, req) {
+  var f = req.filter || {}, rows = table_('Bookings').rows;
+  return {
+    units: listUnits_(rows),
+    stays: rows.filter(function (b) {
+      if (!b.admitAt || (f.unit && b.unit !== f.unit)) return false;
+      var a = b.admitAt.slice(0, 10), d = (b.dischargeAt || '9999').slice(0, 10);
+      return (!f.to || a <= f.to) && (!f.from || d >= f.from);
+    }).map(function (b) { return patientView_(u, b); })
+  };
+}
+
+function saveLosReasons_(u, req) {
+  need_(u, ['admin']);
+  var list = (req.reasons || []).map(function (r) { return str_(r, 100); }).filter(function (r) { return r && r !== 'อื่นๆ'; });
+  if (!list.length) throw fail_('ต้องมีสาเหตุอย่างน้อย 1 รายการ');
+  return withLock_(function () {
+    var t = table_('LosReasons');
+    t.rows.forEach(function (r) { update_(t, r, { active: list.indexOf(r.reason) >= 0 ? 'Y' : 'N' }); });
+    list.forEach(function (r) { if (!t.rows.some(function (x) { return x.reason === r; })) insert_(t, { reason: r, active: 'Y' }); });
+    log_(u, 'saveLosReasons', '', list.join(', '));
+    return list;
   });
 }
 

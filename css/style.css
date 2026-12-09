@@ -542,6 +542,65 @@ button:disabled,.btn:disabled{cursor:not-allowed!important}
 @media (max-width:1100px){.g-cc{grid-template-columns:1fr}}
 @media (max-width:600px){.cc-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.cc-ctl select{min-width:0;width:100%}}
 
+/* ---------- ผังเตียง ---------- */
+.unit-tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.ut{font:inherit;border:0;border-radius:16px;padding:9px 16px;color:#fff;display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;opacity:.72;transition:.2s;box-shadow:0 4px 0 rgba(0,0,0,.15),0 8px 16px rgba(15,23,42,.15)}
+.ut b{font-size:16px}.ut small{opacity:.92}
+.ut.on{opacity:1;transform:translateY(-3px);box-shadow:0 6px 0 rgba(0,0,0,.18),0 14px 24px rgba(15,23,42,.25),inset 0 0 0 3px rgba(255,255,255,.7)}
+.ut:hover{opacity:1}
+.bm-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.bm-sum{display:flex;gap:8px;flex-wrap:wrap}
+.bm-sum span{padding:4px 12px;border-radius:99px;font-size:13.5px;font-weight:700;box-shadow:var(--raise-sm)}
+.bm-sum b{font-size:16px;margin-left:3px}
+.c-g{background:#dcfce7;color:#166534}.c-p{background:#ede9fe;color:#5b21b6}.c-r{background:#ffe4e6;color:#9f1239}.c-w{background:#dbeafe;color:#1e40af}
+.bm-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:#475569;margin-bottom:12px}
+.bm-legend span{display:flex;align-items:center;gap:6px}
+.lg{width:14px;height:14px;border-radius:5px;display:inline-block}
+.lg.ok{background:linear-gradient(145deg,#a78bfa,#6d28d9)}.lg.warn{background:linear-gradient(145deg,#fcd34d,#f59e0b)}.lg.long{background:linear-gradient(145deg,#fb7185,#e11d48)}.lg.free{background:#fff;border:2px dashed #34d399}
+.bedgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:14px}
+.bc{font:inherit;text-align:left;border:0;border-radius:18px;padding:12px 13px 11px;min-height:142px;display:flex;flex-direction:column;gap:2px;position:relative;color:#1e1b4b;
+  background:linear-gradient(155deg,#fff,#f5f3ff);box-shadow:0 5px 0 #c4b5fd,0 12px 22px rgba(109,40,217,.15);transition:transform .15s}
+.bc:hover{transform:translateY(-3px)}
+.bc .no{position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:11px;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(145deg,#8b5cf6,#5b21b6);box-shadow:0 3px 0 rgba(0,0,0,.18)}
+.bc .los{font-size:12.5px;font-weight:700;color:#5b21b6}.bc .los b{font-size:22px;line-height:1}
+.bc .pn{font-weight:800;font-size:15px;margin-top:4px;padding-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bc .hn{font-size:12px;color:#64748b}
+.bc .dx{font-size:12.5px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bc .tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.bc .tags i{font-style:normal;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg-b{background:#dbeafe;color:#1e40af}.tg-d{background:#f3e8ff;color:#7e22ce}.tg-l{background:#fef3c7;color:#92400e}.tg-x{background:#ffe4e6;color:#be123c}
+.bc.warn{background:linear-gradient(155deg,#fff,#fffbeb);box-shadow:0 5px 0 #fcd34d,0 12px 22px rgba(217,119,6,.18)}
+.bc.warn .no{background:linear-gradient(145deg,#fbbf24,#d97706)}.bc.warn .los{color:#b45309}
+.bc.long{background:linear-gradient(155deg,#fff,#fff1f2);box-shadow:0 5px 0 #fda4af,0 12px 22px rgba(225,29,72,.2)}
+.bc.long .no{background:linear-gradient(145deg,#fb7185,#be123c);animation:pulse 1.8s infinite}.bc.long .los{color:#be123c}
+.bc.free{background:repeating-linear-gradient(135deg,#f0fdf4,#f0fdf4 10px,#ecfdf5 10px,#ecfdf5 20px);border:2px dashed #34d399;box-shadow:none;align-items:center;justify-content:center;color:#047857}
+.bc.free .no{background:linear-gradient(145deg,#34d399,#059669)}
+.bc.free .fr{font-size:20px;font-weight:800}.bc.free .add{font-size:13px;font-weight:700;background:#fff;padding:3px 10px;border-radius:99px;box-shadow:var(--raise-sm);margin-top:6px}
+.minibed{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.mb-cell{width:38px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:13px}
+.mb-cell.free{background:#dcfce7;color:#047857;border:2px solid #86efac}
+.mb-cell.busy{background:#e2e8f0;color:#94a3b8;text-decoration:line-through}
+.mb-cell.me{background:#ede9fe;color:#5b21b6;border:2px solid #8b5cf6}
+.mb-cell.pick{background:linear-gradient(145deg,#34d399,#059669);color:#fff;border-color:#059669;transform:scale(1.08)}
+.los-banner{border-radius:14px;padding:10px 14px;font-size:14.5px;background:#f5f3ff;color:#4c1d95;box-shadow:var(--inset)}
+.los-banner.warn{background:#fffbeb;color:#92400e}.los-banner.long{background:#fff1f2;color:#9f1239}
+.wait-list{display:flex;flex-direction:column;gap:8px}
+.wl{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:#f8fafc;box-shadow:var(--raise-sm)}
+
+/* ---------- อัตราครองเตียง ---------- */
+.occ-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.oc{display:flex;gap:14px;align-items:center;padding:14px;border-radius:20px;background:linear-gradient(150deg,#fff,#f5f7fd);box-shadow:var(--raise-sm);min-width:0}
+.ring.big{width:104px;height:104px;flex:0 0 104px}.ring.big>div{width:78px;height:78px}.ring.big b{font-size:19px}
+.oi{min-width:0;font-size:13.5px;color:#334155;line-height:1.55}
+.oi .name{font-weight:800;font-size:17px;color:#1e1b4b}
+.oi .meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}.oi .meta span{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px}
+.m-g{background:#dcfce7;color:#166534}
+.refs{font-size:13.5px;line-height:1.6;color:#334155}
+.refs .rf{padding:8px 12px;border-radius:12px;background:#f5f3ff;margin-bottom:8px;box-shadow:var(--inset)}
+.refs .rf small{color:#64748b}
+.refs .rl{margin:6px 0 0;padding-left:18px}.refs .rl li{margin-bottom:3px}.refs a{color:#4338ca;font-weight:600}
+@media (max-width:600px){.bedgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.bc{min-height:132px;padding:10px}.occ-cards{grid-template-columns:1fr}}
+
 /* ---------- responsive ---------- */
 @media (max-width:900px){
   .menu-btn{display:grid!important}

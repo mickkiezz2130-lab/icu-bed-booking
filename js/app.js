@@ -198,7 +198,7 @@ async function doLogin(username, password) {
 }
 async function afterLogin(fresh) {
   const d = await call('init');
-  Object.assign(S, { user: d.user, units: d.units, reasons: d.reasons, dischargeReasons: d.dischargeReasons, seenPending: null, seenMine: null,
+  Object.assign(S, { user: d.user, units: d.units, reasons: d.reasons, dischargeReasons: d.dischargeReasons, losReasons: d.losReasons || [], seenPending: null, seenMine: null, bedUnit: null, occF: null,
     listF: null, dashF: null, repF: null, admTab: null, trackQ: '', pendingCount: 0 });
   $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden');
   $('#meName').textContent = d.user.displayName;
@@ -243,7 +243,8 @@ const PAGES = {
   new: { t: 'จองเตียง ICU', ico: '➕', fn: pgNew, hide: () => S.user.role === 'viewer' },
   list: { t: 'รายการจองเตียง', ico: '📋', fn: pgList, badge: true },
   report: { t: 'ข้อมูลรับ / ไม่รับเตียง', ico: '📑', fn: pgReport },
-  beds: { t: 'สถานะเตียง ICU', ico: '🛏️', fn: pgBeds },
+  beds: { t: 'ผังเตียง ICU', ico: '🛏️', fn: pgBeds },
+  occupancy: { t: 'อัตราครองเตียง', ico: '📈', fn: pgOccupancy },
   admin: { t: 'ผู้ใช้งาน & ตั้งค่า', ico: '⚙️', fn: pgAdmin, hide: () => S.user.role !== 'admin' }
 };
 function buildNav() {
@@ -354,15 +355,16 @@ const valuePlugin = {
     } else if (type === 'bar') {
       const sums = [];
       c.data.datasets.forEach((ds, di) => {
-        const meta = c.getDatasetMeta(di); if (meta.hidden) return;
+        const meta = c.getDatasetMeta(di); if (meta.hidden || ds.vals === false || ds.type === 'line') return;
+        const sx = ds.suffix || '';
         meta.data.forEach((el, i) => {
           const v = +ds.data[i]; if (!v) return;
           sums[i] = (sums[i] || 0) + v;
           const p = el.getProps(['x', 'y', 'base', 'width', 'height'], true);
           const len = horiz ? Math.abs(p.x - p.base) : Math.abs(p.base - p.y);
           if (stacked) { if (len >= 17 && (horiz ? p.height : p.width) >= 18) pill(ctx, String(v), horiz ? (p.x + p.base) / 2 : p.x, horiz ? p.y : (p.y + p.base) / 2, 'rgba(255,255,255,.88)', '#1e293b', 11); }
-          else if (horiz) pill(ctx, String(v), p.x + 16, p.y, 'rgba(255,255,255,.92)', '#1e293b', 11);
-          else pill(ctx, String(v), p.x, p.y - 12, 'rgba(255,255,255,.92)', '#1e293b', 11.5);
+          else if (horiz) pill(ctx, v + sx, p.x + 16, p.y, 'rgba(255,255,255,.92)', '#1e293b', 11);
+          else pill(ctx, v + sx, p.x, p.y - 12, 'rgba(255,255,255,.92)', '#1e293b', 11.5);
         });
       });
       if (stacked && opt && opt.totals) {
@@ -421,8 +423,11 @@ async function pgDashboard() {
   ['#dFrom', '#dTo', '#dUnit'].forEach(s => $(s).onchange = reload);
   $$('[data-days]').forEach(b => b.onclick = () => { $('#dFrom').value = addDays(today(), -(+b.dataset.days - 1)); $('#dTo').value = today(); reload(); });
 
-  const [rowsAll, units] = await Promise.all([call('stats', { filter: { from: f.from, to: f.to } }, { silent: true }), call('units', {}, { silent: true })]);
+  const [rowsAll, units, cen] = await Promise.all([call('stats', { filter: { from: f.from, to: f.to } }, { silent: true }), call('units', {}, { silent: true }),
+    call('census', { filter: { from: addDays(today(), -29), to: today(), unit: f.unit } }, { silent: true })]);
   S.units = units;
+  const OR = occStats(cen.stays, cen.units.filter(u => !f.unit || u.code === f.unit), addDays(today(), -29), today());
+  const longNow = OR.per.reduce((a, x) => a + x.long.filter(s => !s.dischargeAt).length, 0);
   const active = rowsAll.filter(r => ACTIVE.includes(r.status));
   let rows = rowsAll.filter(r => r.createdAt.slice(0, 10) >= f.from && r.createdAt.slice(0, 10) <= f.to);
   if (f.unit) rows = rows.filter(r => r.unit === f.unit);
@@ -449,6 +454,9 @@ async function pgDashboard() {
       ${kpi('violet', pct(okN, okN + rejN), 'อัตราการตอบรับ', '📈', '%')}
       ${kpi('cyan', 0, 'เฉลี่ย จอง → ตอบกลับ', '⏱️', '', fmtDur(respT))}
       ${kpi('cyan', 0, 'เฉลี่ย จอง → ได้เตียง', '🛏️', '', fmtDur(waitT))}
+      ${kpi('', 0, 'อัตราครองเตียง (30 วัน)', '📈', '', OR.total.rate.toFixed(1) + '%')}
+      ${kpi('amber', 0, 'วันนอนเฉลี่ย ALOS (30 วัน)', '⏱️', '', OR.total.alos == null ? '-' : OR.total.alos.toFixed(1) + ' วัน')}
+      ${kpi('red', longNow, 'ครองเตียงนาน (ขณะนี้)', '⚠️')}
     </div>
     <div class="card rise" style="margin-bottom:18px">
       <h3>สถานะเตียง ICU ขณะนี้ <small class="muted" style="font-weight:500">ใช้อยู่ ${totalOcc}/${totalCap} · ว่าง ${totalCap - totalOcc} เตียง</small></h3>
@@ -1027,6 +1035,9 @@ function docHTML(b) {
       <div class="dc q"><div class="dl">นัดย้าย</div>${dv(fmtDT(b.plannedAt))}</div>
       <div class="dc q"><div class="dl">รับเข้า ICU เมื่อ</div>${dv(fmtDT(b.admitAt))}</div>
       <div class="dc q"><div class="dl">ย้ายออกเมื่อ</div>${dv(fmtDT(b.dischargeAt))}</div>
+      <div class="dc q"><div class="dl">เตียง ICU</div>${dv(b.icuBed ? 'เตียง ' + b.icuBed : '')}</div>
+      <div class="dc q"><div class="dl">วันนอน ICU</div>${dv(b.admitAt ? losDays(b) + ' วัน' + (b.dischargeAt ? '' : ' (ยังอยู่)') : '')}</div>
+      <div class="dc half"><div class="dl">สาเหตุครองเตียงนาน</div>${dv(losText(b))}</div>
       <div class="dc q"><div class="dl">เหตุผลการย้ายออก</div>${dv(b.dischargeReason)}</div>
       ${neg ? `<div class="dc full"><div class="dl">เหตุผล${b.status === 'REJECTED' ? 'การไม่รับ' : 'การยกเลิก'}</div>${dv(reasonText(b))}</div>` : ''}
       <div class="dc ${hasReceiver ? 'full' : 'half'}"><div class="dl">หมายเหตุ ICU</div>${dv(b.responseNote)}</div>
@@ -1236,7 +1247,8 @@ function quickActs(b, full) {
   if (isUnitStaff(b)) {
     if (b.status === 'PENDING') a.push(['accept', '✔ ตอบรับ', 'green'], ['reject', '✖ ไม่รับ', 'red']);
     if (b.status === 'ACCEPTED') a.push(['admit', '🛏 รับเข้าแล้ว', 'blue'], ['reject', '✖ ไม่รับ', 'red']);
-    if (b.status === 'ADMITTED') a.push(['discharge', '↗ ย้ายออก', 'violet']);
+    if (b.status === 'ADMITTED') { a.push(['discharge', '↗ ย้ายออก', 'violet']); if (full) a.push(['move', '🔀 ย้ายเตียง', ''], ['los', '📝 สาเหตุครองเตียงนาน', '']); }
+    if (full && b.status === 'DISCHARGED' && losDays(b) >= unitLimit(b.unit)) a.push(['los', '📝 สาเหตุครองเตียงนาน', '']);
   }
   if (isRequester(b)) {
     if (full && b.status === 'PENDING') a.push(['edit', '✎ แก้ไข', '']);
@@ -1265,12 +1277,36 @@ function reasonPicker(list) {
     <input type="text" name="reasonOther" placeholder="ระบุเหตุผลอื่นๆ / รายละเอียดเพิ่มเติม" style="margin-top:8px">`;
 }
 
-function doAction(act, b) {
+/* ---------- วันนอน / ครองเตียงนาน ---------- */
+const dayStr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function dayDiff(a, b) { return Math.round((parseDT(String(b).slice(0, 10)) - parseDT(String(a).slice(0, 10))) / 864e5); }
+// วันนอน (LOS): นับแบบเที่ยงคืน รับเข้า-ออกวันเดียวกัน = 1 วัน; ยังอยู่ = ถึงวันนี้
+function losDays(s) { return Math.max(1, dayDiff(s.admitAt, s.dischargeAt || nowLocal())); }
+function unitLimit(code) { const u = S.units.find(x => x.code === code); return (u && u.losLimit) || 10; }
+function losLevel(days, limit) { return days >= limit ? 'long' : days >= Math.max(1, Math.ceil(limit * 0.7)) ? 'warn' : 'ok'; }
+function losText(s) { return s.losReason ? (s.losReason === 'อื่นๆ' ? 'อื่นๆ: ' + (s.losReasonOther || '') : s.losReason) : ''; }
+function losPicker(sel = '', other = '') {
+  return `<div class="opts" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${S.losReasons.concat('อื่นๆ').map(r => `<label class="chk"><input type="radio" name="losReason" value="${esc(r)}" ${sel === r ? 'checked' : ''}>${esc(r)}</label>`).join('')}</div>
+    <input type="text" name="losReasonOther" placeholder="ระบุสาเหตุอื่นๆ" value="${esc(other)}" style="margin-top:8px">`;
+}
+function freeBedOptions(map, cur) {
+  const free = map.beds.filter(x => !x.patient || x.patient.id === (cur && cur.id));
+  return free.map(x => `<option value="${x.no}" ${cur && String(cur.icuBed) === String(x.no) ? 'selected' : ''}>เตียง ${x.no}${x.patient ? ' (เตียงปัจจุบัน)' : ''}</option>`).join('');
+}
+
+async function doAction(act, b) {
   if (act === 'print') return printBooking(b);
   if (act === 'pdf') return savePDF(b);
   if (act === 'edit') { closeModal(); return go('new', { unit: b.unit, prefill: b, mode: 'edit' }); }
+  if (act === 'direct') return directAdmitDialog(b && b.unit, b && b.icuBed);
   const me = { name: S.user.displayName };
-  const head = `<p class="muted" style="margin:0 0 12px">${esc(b.patientName)} · HN ${esc(b.hn)} · ${esc(b.fromWard)} → ${esc(unitName(b.unit))}</p>`;
+  const head = `<p class="muted" style="margin:0 0 12px">${esc(b.patientName)} · HN ${esc(b.hn)} · ${esc(b.fromWard)} → ${esc(unitName(b.unit))}${b.icuBed ? ' · เตียง ' + esc(b.icuBed) : ''}</p>`;
+  let map = null;
+  if (['admit', 'move'].includes(act)) {
+    map = (await call('bedMap', { unit: b.unit }))[0];
+    if (!map.beds.some(x => !x.patient || x.patient.id === b.id)) return swAlert('warning', 'เตียงเต็ม', `${esc(unitName(b.unit))} ไม่มีเตียงว่าง กรุณาย้ายผู้ป่วยออกหรือเพิ่มจำนวนเตียงก่อน`);
+  }
+  const days = b.admitAt ? losDays(b) : 0, lim = unitLimit(b.unit), lvl = losLevel(days, lim);
   const sig = f => f.querySelector('.sigbox') ? f.querySelector('.sigbox').getSig() : null;
   const cfg = {
     accept: { t: '✔ ตอบรับการจองเตียง', btn: 'ยืนยันตอบรับ', cls: 'green', body: `
@@ -1285,26 +1321,52 @@ function doAction(act, b) {
     cancel: { t: '↩ ยกเลิกการจองเตียง', btn: 'ยืนยันยกเลิก', cls: 'red', body: `<div class="fld"><span>เหตุผลการยกเลิก <b class="req">*</b></span>${reasonPicker(S.reasons)}</div>
       <label class="fld" style="margin-top:12px"><span>หมายเหตุ</span><textarea name="note" rows="2"></textarea></label>`,
       send: f => call('cancelBooking', { id: b.id, reason: (f.querySelector('[name=reason]:checked') || {}).value, reasonOther: f.reasonOther.value, note: f.note.value }) },
-    admit: { t: '🛏 บันทึกรับผู้ป่วยเข้า ICU', btn: 'บันทึกรับเข้า', cls: 'blue', body: `
-      <div class="grid g2" style="gap:12px"><label class="fld"><span>วัน/เวลาที่รับเข้า</span><input type="datetime-local" name="admitAt" value="${nowLocal()}"></label>
-      <label class="fld"><span>เตียง</span><input name="bed" value="${esc(b.plannedBed || '')}"></label></div>
-      ${b.status === 'PENDING' ? `<div style="margin-top:12px">${sigHTML('receiver', 'ลงชื่อผู้รับข้อมูล (ICU)', false, me)}</div>` : ''}
-      <p class="muted" style="margin:10px 0 0">ระบบจะเพิ่มจำนวนเตียงที่ใช้ของ ${esc(unitName(b.unit))} ให้อัตโนมัติ</p>`,
-      send: f => call('admit', { id: b.id, admitAt: f.admitAt.value, bed: f.bed.value, sig: sig(f) }) },
-    discharge: { t: '↗ บันทึกย้ายผู้ป่วยออกจาก ICU', btn: 'บันทึกย้ายออก', cls: 'violet', body: `
-      <label class="fld"><span>วัน/เวลาที่ย้ายออก</span><input type="datetime-local" name="dischargeAt" value="${nowLocal()}"></label>
+    admit: { t: '🛏 บันทึกรับผู้ป่วยเข้า ICU', btn: 'บันทึกรับเข้า', cls: 'blue', body: () => `
+      <div class="grid g2" style="gap:12px"><label class="fld"><span>วัน/เวลาที่รับเข้า</span><input type="datetime-local" name="admitAt" value="${nowLocal()}" max="${nowLocal()}"></label>
+      <label class="fld"><span>เตียง ICU <b class="req">*</b></span><select name="icuBed">${freeBedOptions(map)}</select></label></div>
+      <div style="margin-top:12px">${miniBedMap(map, b)}</div>
+      ${b.status === 'PENDING' ? `<div style="margin-top:12px">${sigHTML('receiver', 'ลงชื่อผู้รับข้อมูล (ICU)', false, me)}</div>` : ''}`,
+      send: f => call('admit', { id: b.id, admitAt: f.admitAt.value, icuBed: f.icuBed.value, sig: sig(f) }) },
+    move: { t: '🔀 ย้ายเตียงภายใน ICU', btn: 'ย้ายเตียง', cls: 'blue', body: () => `
+      <label class="fld"><span>ย้ายไปเตียง <b class="req">*</b></span><select name="icuBed">${freeBedOptions(map, b)}</select></label>
+      <div style="margin-top:12px">${miniBedMap(map, b)}</div>`,
+      send: f => call('moveBed', { id: b.id, icuBed: f.icuBed.value }) },
+    los: { t: '📝 สาเหตุการครองเตียงนาน', btn: 'บันทึกสาเหตุ', cls: 'violet', body: () => `
+      <div class="los-banner ${lvl}">นอน ICU <b>${days}</b> วัน · เกณฑ์ครองเตียงนานของ ${esc(unitName(b.unit))} ≥ <b>${lim}</b> วัน</div>
+      <div class="fld" style="margin-top:12px"><span>สาเหตุ <b class="req">*</b></span>${losPicker(b.losReason, b.losReasonOther)}</div>
+      <label class="fld" style="margin-top:12px"><span>หมายเหตุ / แผนการดูแล</span><textarea name="losNote" rows="2">${esc(b.losNote || '')}</textarea></label>`,
+      send: f => call('setLos', { id: b.id, losReason: (f.querySelector('[name=losReason]:checked') || {}).value, losReasonOther: f.losReasonOther.value, losNote: f.losNote.value }) },
+    discharge: { t: '↗ บันทึกย้ายผู้ป่วยออกจาก ICU', btn: 'บันทึกย้ายออก', cls: 'violet', body: () => `
+      <div class="los-banner ${lvl}">รับเข้า ${fmtDT(b.admitAt)} · นอน ICU <b>${days}</b> วัน${lvl === 'long' ? ' · <b>ครองเตียงนาน</b> (เกณฑ์ ≥ ' + lim + ' วัน)' : ''}</div>
+      <label class="fld" style="margin-top:12px"><span>วัน/เวลาที่ย้ายออก</span><input type="datetime-local" name="dischargeAt" value="${nowLocal()}" max="${nowLocal()}"></label>
       <div class="fld" style="margin-top:12px"><span>เหตุผลการย้ายออก <b class="req">*</b></span>${reasonPicker(S.dischargeReasons)}</div>
+      ${lvl === 'long' ? `<div class="fld" style="margin-top:12px"><span>สาเหตุการครองเตียงนาน <b class="req">*</b></span>${losPicker(b.losReason, b.losReasonOther)}</div>` : ''}
       <div style="margin-top:12px">${sigHTML('sender', 'แพทย์ / พยาบาลผู้ส่งออก', false, me)}</div>`,
-      send: f => { const r = (f.querySelector('[name=reason]:checked') || {}).value; return call('discharge', { id: b.id, dischargeAt: f.dischargeAt.value, reason: r === 'อื่นๆ' ? 'อื่นๆ: ' + f.reasonOther.value : r, sig: sig(f) }); } }
+      send: f => { const r = (f.querySelector('[name=reason]:checked') || {}).value, lr = f.querySelector('[name=losReason]:checked');
+        return call('discharge', { id: b.id, dischargeAt: f.dischargeAt.value, reason: r === 'อื่นๆ' ? 'อื่นๆ: ' + f.reasonOther.value : r, sig: sig(f),
+          losReason: lr ? lr.value : '', losReasonOther: f.losReasonOther ? f.losReasonOther.value : '' }); } }
   }[act];
+  if (typeof cfg.body === 'function') cfg.body = cfg.body();
   const box = openModal(`<div class="mhead"><h3>${cfg.t}</h3><button class="icon-btn" data-close>✕</button></div>${head}
     <form id="actForm">${cfg.body}<div class="mfoot"><button type="button" class="btn" data-close>ปิด</button><button class="btn ${cfg.cls}">${cfg.btn}</button></div></form>`);
   const f = $('#actForm', box);
   initSigs(f);
   if (f.reasonOther) f.reasonOther.oninput = () => { if (f.reasonOther.value && !f.querySelector('[name=reason]:checked')) f.querySelector('[name=reason][value="อื่นๆ"]').checked = true; };
+  if (f.losReasonOther) f.losReasonOther.oninput = () => { if (f.losReasonOther.value) f.querySelector('[name=losReason][value="อื่นๆ"]').checked = true; };
+  $$('.mb-cell.free', f).forEach(c => c.onclick = () => { f.icuBed.value = c.dataset.no; $$('.mb-cell', f).forEach(x => x.classList.toggle('pick', x === c)); });
   f.onsubmit = e => {
     e.preventDefault();
     run(async () => {
+      if (act === 'discharge') {
+        if (!f.querySelector('[name=reason]:checked')) return swAlert('warning', 'กรุณาเลือกเหตุผลการย้ายออก', '');
+        if (f.dischargeAt.value && b.admitAt && f.dischargeAt.value.replace('T', ' ') < b.admitAt) return swAlert('warning', 'วันย้ายออกไม่ถูกต้อง', 'วันย้ายออกต้องไม่ก่อนวันรับเข้า ' + fmtDT(b.admitAt));
+        if (lvl === 'long' && !f.querySelector('[name=losReason]:checked')) return swAlert('warning', 'กรุณาเลือกสาเหตุการครองเตียงนาน', `ผู้ป่วยนอน ICU ${days} วัน ซึ่งเกินเกณฑ์ ${lim} วัน`);
+      }
+      if (act === 'los') {
+        const r = f.querySelector('[name=losReason]:checked');
+        if (!r) return swAlert('warning', 'กรุณาเลือกสาเหตุ', '');
+        if (r.value === 'อื่นๆ' && !f.losReasonOther.value.trim()) return swAlert('warning', 'กรุณาระบุสาเหตุอื่นๆ', '');
+      }
       if (['reject', 'cancel'].includes(act)) {
         const r = (f.querySelector('[name=reason]:checked') || {}).value;
         if (!r) return swAlert('warning', 'กรุณาเลือกเหตุผล', 'เลือกเหตุผลอย่างน้อย 1 ข้อก่อนยืนยัน');
@@ -1381,7 +1443,7 @@ const EXPORT_COLS = [['id', 'เลขที่ใบจอง'], ['createdAt', 
   ['patientName', 'ชื่อผู้ป่วย'], ['age', 'อายุ'], ['hn', 'HN'], ['an', 'AN'], ['bed', 'เตียงเดิม'], ['diagnosis', 'Diagnosis'], ['underlying', 'Underlying'], ['requestDoctor', 'แพทย์ผู้จอง'],
   ['status', 'สถานะ'], ['respondAt', 'ตอบกลับเมื่อ'], ['respondBy', 'ตอบกลับโดย'], ['plannedBed', 'เตียงที่จัดให้'], ['plannedAt', 'นัดย้าย'], ['reason', 'เหตุผลไม่รับ/ยกเลิก'], ['reasonOther', 'เหตุผลเพิ่มเติม'],
   ['responseNote', 'หมายเหตุ ICU'], ['admitAt', 'รับเข้า ICU'], ['dischargeAt', 'ย้ายออก'], ['dischargeReason', 'เหตุผลย้ายออก'], ['dischargeBy', 'ผู้ส่งออก'], ['cancelAt', 'ยกเลิกเมื่อ'], ['cancelBy', 'ยกเลิกโดย'],
-  ['_wait', 'จอง→ตอบกลับ (ชม.)'], ['_admit', 'จอง→ได้เตียง (ชม.)'], ['summary', 'รายละเอียดใบจองทั้งหมด']];
+  ['_wait', 'จอง→ตอบกลับ (ชม.)'], ['_admit', 'จอง→ได้เตียง (ชม.)'], ['source', 'ที่มา'], ['icuBed', 'เตียง ICU'], ['_los', 'วันนอน ICU'], ['losReason', 'สาเหตุครองเตียงนาน'], ['losReasonOther', 'สาเหตุ (ระบุ)'], ['summary', 'รายละเอียดใบจองทั้งหมด']];
 
 function exportVal(r, k) {
   if (k === 'status') return STATUS[r.status] ? STATUS[r.status].t : r.status;
@@ -1389,6 +1451,8 @@ function exportVal(r, k) {
   if (k === 'priority') return r.priority === 'urgent' ? 'ด่วน' : 'ปกติ';
   if (k === '_wait') { const h = hrs(r.createdAt, r.respondAt || r.cancelAt); return r.respondAt || r.cancelAt ? +h.toFixed(1) : ''; }
   if (k === '_admit') return r.admitAt ? +hrs(r.createdAt, r.admitAt).toFixed(1) : '';
+  if (k === '_los') return r.admitAt ? losDays(r) : '';
+  if (k === 'source') return r.source === 'direct' ? 'รับตรง' : 'จองผ่านระบบ';
   return r[k] == null ? '' : String(r[k]);
 }
 
@@ -1468,26 +1532,275 @@ function printReport(list, all, f, tabName) {
    สถานะเตียง
    ====================================================================== */
 async function pgBeds() {
-  const [units, rows] = await Promise.all([call('units', {}, { silent: true }), call('stats', { filter: { from: today(), to: today() } }, { silent: true })]);
-  S.units = units;
-  const active = rows.filter(r => ACTIVE.includes(r.status));
-  const canEdit = u => S.user.role === 'admin' || (S.user.role === 'icu' && S.user.unit === u.code);
+  const all = await call('bedMap', {}, { silent: true });
+  S.units = all.map(m => m.unit).concat(S.units.filter(u => !all.some(m => m.unit.code === u.code)));
+  const staff = code => S.user.role === 'admin' || (S.user.role === 'icu' && S.user.unit === code);
+  if (!S.bedUnit || !all.some(m => m.unit.code === S.bedUnit)) S.bedUnit = (S.user.role === 'icu' && all.some(m => m.unit.code === S.user.unit)) ? S.user.unit : all[0] && all[0].unit.code;
+  const m = all.find(x => x.unit.code === S.bedUnit);
+  const active = (await call('stats', { filter: { from: today(), to: today() } }, { silent: true })).filter(r => ACTIVE.includes(r.status));
+  const totalCap = all.reduce((t, x) => t + x.unit.capacity, 0), totalOcc = all.reduce((t, x) => t + x.unit.occupied, 0);
+  const lim = m.unit.losLimit, longN = m.beds.filter(x => x.patient && losDays(x.patient) >= lim).length;
   main().innerHTML = `
-    <div class="page-head"><div><h2>สถานะเตียง ICU</h2><p class="muted">หน่วย ICU ปรับจำนวนเตียงที่ใช้อยู่ได้ตลอด (ระบบเพิ่ม/ลดให้อัตโนมัติเมื่อบันทึกรับเข้า/ย้ายออก)</p></div></div>
-    ${bedBoard(units, active)}
-    <div class="card" style="margin-top:20px"><h3>ปรับจำนวนเตียง</h3><div class="tbl-wrap"><table class="tbl">
-      <tr><th>หน่วย</th><th>ชื่อเต็ม</th><th>เตียงทั้งหมด</th><th>ใช้อยู่</th><th>อัปเดตล่าสุด</th><th></th></tr>
-      ${units.map(u => `<tr data-u="${u.code}"><td><b>${esc(u.name)}</b></td><td>${esc(u.fullName)}</td>
-        <td><input type="number" min="0" class="cap" value="${u.capacity}" style="width:90px" ${canEdit(u) ? '' : 'disabled'}></td>
-        <td><div style="display:flex;gap:6px;align-items:center">${canEdit(u) ? '<button class="btn sm" data-d="-1">−</button>' : ''}<input type="number" min="0" class="occ" value="${u.occupied}" style="width:80px" ${canEdit(u) ? '' : 'disabled'}>${canEdit(u) ? '<button class="btn sm" data-d="1">+</button>' : ''}</div></td>
-        <td><small class="muted">${u.updatedAt ? fmtDT(u.updatedAt) + ' · ' + esc(u.updatedBy) : '-'}</small></td>
-        <td>${canEdit(u) ? '<button class="btn sm primary save">บันทึก</button>' : ''}</td></tr>`).join('')}
-    </table></div></div>`;
-  $$('tr[data-u]').forEach(tr => {
-    $$('[data-d]', tr).forEach(b => b.onclick = () => { const i = $('.occ', tr); i.value = Math.max(0, (+i.value || 0) + (+b.dataset.d)); });
-    const s = $('.save', tr);
-    if (s) s.onclick = () => run(async () => { S.units = await call('updateUnit', { code: tr.dataset.u, capacity: $('.cap', tr).value, occupied: $('.occ', tr).value }); toast('บันทึกสถานะเตียงแล้ว', 'ok'); go('beds'); });
+    <div class="page-head"><div><h2>ผังเตียง ICU</h2><p class="muted">ผู้ป่วยทุกรายที่อยู่ใน ICU ขณะนี้ (ทั้งจองผ่านระบบและรับตรง) · ทั้งโรงพยาบาลใช้ ${totalOcc}/${totalCap} เตียง</p></div>
+      ${staff(m.unit.code) ? `<button class="btn primary" id="directBtn">➕ รับผู้ป่วยตรง (ไม่ผ่านการจอง)</button>` : ''}</div>
+    <div class="unit-tabs">${all.map((x, i) => { const p = pct(x.unit.occupied, x.unit.capacity); return `<button class="ut ${x.unit.code === S.bedUnit ? 'on' : ''} u${i % 6}" data-u="${x.unit.code}"><b>${esc(x.unit.name)}</b><small>${x.unit.occupied}/${x.unit.capacity} · ${p}%</small></button>`; }).join('')}</div>
+    <div class="card rise">
+      <div class="bm-head"><h3 style="margin:0">🛏️ ${esc(m.unit.fullName || m.unit.name)}</h3>
+        <div class="bm-sum"><span class="c-g">ว่าง <b>${m.unit.capacity - m.unit.occupied}</b></span><span class="c-p">ใช้ <b>${m.unit.occupied}</b></span><span class="c-r">ครองเตียงนาน <b>${longN}</b></span><span class="c-w">รอย้ายเข้า <b>${m.waiting.length}</b></span></div></div>
+      <div class="bm-legend"><span><i class="lg ok"></i>นอน &lt; ${Math.ceil(lim * .7)} วัน</span><span><i class="lg warn"></i>เฝ้าระวัง ${Math.ceil(lim * .7)}–${lim - 1} วัน</span><span><i class="lg long"></i>ครองเตียงนาน ≥ ${lim} วัน</span><span><i class="lg free"></i>เตียงว่าง</span></div>
+      <div class="bedgrid">${m.beds.map((x, i) => bedCell(x, m.unit, i, staff(m.unit.code))).join('')}</div>
+      ${m.unassigned.length ? `<div class="warn-box" style="margin-top:14px"><b>⚠️ ผู้ป่วยยังไม่ระบุเตียง (${m.unassigned.length})</b> — กดเพื่อกำหนดเตียง<div class="quick">${m.unassigned.map(p => `<button type="button" class="q-icu" data-un="${p.id}">${esc(p.patientName)}</button>`).join('')}</div></div>` : ''}
+    </div>
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card rise"><h3>🚑 ตอบรับแล้ว รอย้ายเข้า (${m.waiting.length})</h3>${m.waiting.length ? `<div class="wait-list">${m.waiting.map(p => `<div class="wl"><div><b>${esc(p.patientName)}</b> <small class="muted">HN ${esc(p.hn)}</small><br><small>${esc(p.fromWard)} · Dx ${esc(p.diagnosis)}</small></div>
+          ${staff(m.unit.code) ? `<button class="btn sm blue" data-admit="${p.id}">🛏 รับเข้าเตียง</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">ไม่มีรายการรอย้ายเข้า</div>'}</div>
+      <div class="card rise"><h3>⚙️ ตั้งค่าหน่วย</h3>
+        <div class="grid g2" style="gap:12px"><label class="fld"><span>จำนวนเตียงทั้งหมด</span><input type="number" id="capIn" min="1" max="60" value="${m.unit.capacity}" ${staff(m.unit.code) ? '' : 'disabled'}></label>
+        <label class="fld"><span>เกณฑ์ครองเตียงนาน (วัน)</span><input type="number" id="limIn" min="1" max="90" value="${lim}" ${staff(m.unit.code) ? '' : 'disabled'}></label></div>
+        <p class="muted" style="font-size:13px;margin:10px 0 0">เกณฑ์เริ่มต้น ≥10 วัน (Persistent critical illness) · ICU CVT เกิน 48 ชม. (หลังผ่าตัดหัวใจ) — ดูแหล่งอ้างอิงในหน้า "อัตราครองเตียง"</p>
+        ${staff(m.unit.code) ? '<div class="mfoot"><button class="btn primary" id="saveUnit">บันทึก</button></div>' : ''}</div>
+    </div>`;
+  $$('.ut').forEach(t => t.onclick = () => { S.bedUnit = t.dataset.u; go('beds'); });
+  if ($('#directBtn')) $('#directBtn').onclick = () => directAdmitDialog(m.unit.code);
+  $$('[data-bed]').forEach(c => c.onclick = () => {
+    const x = m.beds[+c.dataset.bed - 1];
+    if (x.patient) bedPatient(x.patient, m.unit, staff(m.unit.code));
+    else if (staff(m.unit.code)) directAdmitDialog(m.unit.code, x.no, m.waiting);
   });
+  $$('[data-admit]').forEach(btn => btn.onclick = () => run(async () => doAction('admit', await call('getBooking', { id: btn.dataset.admit }))));
+  $$('[data-un]').forEach(btn => btn.onclick = () => run(async () => doAction('move', Object.assign(await call('getBooking', { id: btn.dataset.un }), { icuBed: '' }))));
+  if ($('#saveUnit')) $('#saveUnit').onclick = () => run(async () => { S.units = await call('updateUnit', { code: m.unit.code, capacity: $('#capIn').value, losLimit: $('#limIn').value }); toast('บันทึกการตั้งค่าแล้ว', 'ok'); go('beds'); });
+}
+
+function bedCell(x, unit, i, staff) {
+  if (!x.patient) return `<button class="bc free rise" style="animation-delay:${i * .03}s" data-bed="${x.no}"><span class="no">${x.no}</span><span class="fr">ว่าง</span>${staff ? '<span class="add">＋ รับผู้ป่วย</span>' : ''}</button>`;
+  const p = x.patient, d = losDays(p), lv = losLevel(d, unit.losLimit);
+  return `<button class="bc ${lv} rise" style="animation-delay:${i * .03}s" data-bed="${x.no}">
+    <span class="no">${x.no}</span><span class="los"><b>${d}</b> วัน</span>
+    <span class="pn">${esc(p.patientName)}</span>${p.phi ? `<span class="hn">HN ${esc(p.hn)}${p.age ? ' · ' + esc(p.age) + ' ปี' : ''}</span><span class="dx">${esc(p.diagnosis)}</span>` : ''}
+    <span class="tags"><i class="${p.source === 'direct' ? 'tg-d' : 'tg-b'}">${p.source === 'direct' ? 'รับตรง' : 'จอง'}</i>${p.losReason ? `<i class="tg-l" title="${esc(losText(p))}">${esc(losText(p))}</i>` : lv === 'long' ? '<i class="tg-x">ยังไม่ระบุสาเหตุ</i>' : ''}</span></button>`;
+}
+
+function miniBedMap(map, cur) {
+  return `<div class="minibed">${map.beds.map(x => `<span class="mb-cell ${x.patient ? (cur && x.patient.id === cur.id ? 'me' : 'busy') : 'free'}" data-no="${x.no}" title="${x.patient ? esc(x.patient.patientName) : 'ว่าง'}">${x.no}</span>`).join('')}</div>
+    <small class="muted">กดเลือกเตียงว่าง (สีเขียว) ได้จากผังด้านบน</small>`;
+}
+
+function bedPatient(p, unit, staff) {
+  const d = losDays(p), lv = losLevel(d, unit.losLimit);
+  const box = openModal(`<div class="mhead"><div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip unit">${esc(unit.name)} · เตียง ${esc(p.icuBed)}</span><span class="chip ${p.source === 'direct' ? 'q' : 'st-ACCEPTED'}">${p.source === 'direct' ? 'รับตรง' : 'จองผ่านระบบ'}</span></div>
+      <h3 style="margin-top:8px">${esc(p.patientName)} ${p.phi ? `<small class="muted">HN ${esc(p.hn)}</small>` : ''}</h3></div><button class="icon-btn" data-close>✕</button></div>
+    <div class="los-banner ${lv}">นอน ICU <b>${d}</b> วัน (รับเข้า ${fmtDT(p.admitAt)}) · เกณฑ์ครองเตียงนาน ≥ ${unit.losLimit} วัน${lv === 'long' ? ' · <b>ครองเตียงนาน</b>' : lv === 'warn' ? ' · เฝ้าระวัง' : ''}</div>
+    ${p.phi ? `<div class="dgrid" style="margin-top:12px"><div class="half"><div class="dl">Diagnosis</div><div class="dv">${esc(p.diagnosis)}</div></div><div><div class="dl">อายุ</div><div class="dv">${esc(p.age || '-')}</div></div><div><div class="dl">มาจาก</div><div class="dv">${esc(p.fromWard)}</div></div>
+      <div class="full"><div class="dl">สาเหตุครองเตียงนาน</div><div class="dv">${esc(losText(p) || '-')}${p.losNote ? ' — ' + esc(p.losNote) : ''}</div></div></div>` : '<p class="muted">ข้อมูลผู้ป่วยแสดงเฉพาะเจ้าหน้าที่ของหน่วยนี้</p>'}
+    <div class="mfoot">${p.phi && p.source !== 'direct' ? '<button class="btn" data-a="open">📄 ดูใบจอง</button>' : ''}${staff ? '<button class="btn" data-a="move">🔀 ย้ายเตียง</button><button class="btn" data-a="los">📝 สาเหตุครองเตียงนาน</button><button class="btn violet" data-a="discharge">↗ ย้ายออก</button>' : ''}</div>`);
+  $$('[data-a]', box).forEach(btn => btn.onclick = () => run(async () => {
+    const full = await call('getBooking', { id: p.id });
+    if (btn.dataset.a === 'open') return showBooking(p.id);
+    doAction(btn.dataset.a, full);
+  }));
+}
+
+async function directAdmitDialog(unit, bedNo, waiting) {
+  unit = unit || (S.user.role === 'icu' ? S.user.unit : S.bedUnit);
+  const map = (await call('bedMap', { unit }))[0];
+  if (!map.beds.some(x => !x.patient)) return swAlert('warning', 'เตียงเต็ม', `${esc(map.unit.name)} ไม่มีเตียงว่าง`);
+  const sources = ['ห้องผ่าตัด (OR)', 'ห้องอุบัติเหตุฉุกเฉิน (ER)', 'Refer จากโรงพยาบาลอื่น', 'หอผู้ป่วยใน (ย้ายด่วน)', 'Cathlab', 'ผู้ป่วยที่อยู่เดิม (ก่อนเริ่มใช้ระบบ)'];
+  const box = openModal(`<div class="mhead"><div><h3>➕ รับผู้ป่วยเข้า ${esc(map.unit.name)} โดยตรง</h3><p class="muted" style="margin:2px 0 0">สำหรับผู้ป่วยที่ไม่ได้จองผ่านระบบ เพื่อให้ผังเตียงและอัตราครองเตียงครบถ้วน</p></div><button class="icon-btn" data-close>✕</button></div>
+    ${waiting && waiting.length ? `<div class="warn-box">มีผู้ป่วยที่ <b>ตอบรับแล้ว รอย้ายเข้า</b> ${waiting.length} ราย — ถ้าเป็นรายเดียวกัน ให้กด "รับเข้าเตียง" จากรายการรอย้ายเข้าแทน</div>` : ''}
+    <form id="daForm" class="form-grid">
+      <label class="fld half"><span>ชื่อ - สกุล ผู้ป่วย <b class="req">*</b></span><input name="patientName" required></label>
+      <label class="fld q"><span>HN <b class="req">*</b></span><input name="hn" required></label>
+      <label class="fld q"><span>AN</span><input name="an"></label>
+      <label class="fld q"><span>อายุ (ปี)</span><input name="age"></label>
+      <label class="fld t" style="grid-column:span 5"><span>รับมาจาก <b class="req">*</b></span><select name="fromWard">${sources.map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label class="fld" style="grid-column:span 4"><span>วัน/เวลาที่รับเข้า ICU <b class="req">*</b></span><input type="datetime-local" name="admitAt" value="${nowLocal()}" max="${nowLocal()}"></label>
+      <label class="fld full"><span>Diagnosis <b class="req">*</b></span><input name="diagnosis" required></label>
+      <label class="fld half"><span>Underlying disease</span><input name="underlying"></label>
+      <label class="fld half"><span>แพทย์เจ้าของไข้</span><input name="doctor"></label>
+      <label class="fld q"><span>เตียง ICU <b class="req">*</b></span><select name="icuBed">${map.beds.filter(x => !x.patient).map(x => `<option value="${x.no}" ${String(bedNo) === String(x.no) ? 'selected' : ''}>เตียง ${x.no}</option>`).join('')}</select></label>
+      <div class="full">${miniBedMap(map)}</div>
+      <label class="fld full"><span>หมายเหตุ</span><input name="note" placeholder="เช่น post-op CABG, refer จาก รพ.นางรอง"></label>
+      <div class="mfoot full"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">บันทึกรับเข้า ICU</button></div>
+    </form>`, true);
+  const f = $('#daForm', box);
+  $$('.mb-cell.free', f).forEach(c => c.onclick = () => { f.icuBed.value = c.dataset.no; $$('.mb-cell', f).forEach(x => x.classList.toggle('pick', x === c)); });
+  f.onsubmit = e => {
+    e.preventDefault();
+    const miss = ['patientName', 'hn', 'diagnosis'].filter(k => !f[k].value.trim());
+    if (miss.length) return swAlert('warning', 'กรอกข้อมูลไม่ครบ', 'กรุณากรอก ชื่อผู้ป่วย, HN และ Diagnosis');
+    run(async () => {
+      const data = Object.fromEntries(['patientName', 'hn', 'an', 'age', 'fromWard', 'admitAt', 'diagnosis', 'underlying', 'doctor', 'icuBed', 'note'].map(k => [k, f[k].value.trim()]));
+      data.unit = unit;
+      const r = await call('directAdmit', { data });
+      closeModal(); swAlert('success', 'รับผู้ป่วยเข้า ICU แล้ว', `${esc(data.patientName)} · เตียง ${esc(data.icuBed)}<br><small class="muted">เลขที่ ${esc(r.id)}</small>`);
+      S.bedUnit = unit; go('beds');
+    });
+  };
+}
+
+/* ======================================================================
+   อัตราครองเตียง (Bed Occupancy Rate) + วันนอนเฉลี่ย + ครองเตียงนาน
+   ====================================================================== */
+// สูตร: อัตราครองเตียง = วันนอนรวม × 100 ÷ (จำนวนเตียง × จำนวนวัน)
+// วันนอน: นับแบบเที่ยงคืน (midnight census) — อยู่ในคืนวันใดนับวันนั้น รับเข้า-ออกวันเดียวกันนับ 1 วัน
+function occStats(stays, units, from, to) {
+  const end = to > today() ? today() : to;
+  const days = []; for (let d = from; d <= end && days.length < 800; d = addDays(d, 1)) days.push(d);
+  const N = days.length || 1;
+  const inDay = (s, x) => { const a = s.admitAt.slice(0, 10), d = s.dischargeAt ? s.dischargeAt.slice(0, 10) : '9999'; return (a <= x && x < d) || (a === d && x === a); };
+  const per = units.map(u => {
+    const ss = stays.filter(s => s.unit === u.code);
+    const census = days.map(x => ss.filter(s => inDay(s, x)).length);
+    const pd = census.reduce((a, b) => a + b, 0);
+    const disc = ss.filter(s => s.dischargeAt && s.dischargeAt.slice(0, 10) >= from && s.dischargeAt.slice(0, 10) <= end);
+    const adm = ss.filter(s => s.admitAt.slice(0, 10) >= from && s.admitAt.slice(0, 10) <= end);
+    const long = ss.filter(s => losDays(s) >= u.losLimit);
+    return { u, census, pd, rate: u.capacity ? pd * 100 / (u.capacity * N) : 0, adm: adm.length, disc: disc.length, alos: disc.length ? disc.reduce((a, s) => a + losDays(s), 0) / disc.length : null,
+      long, stays: ss, now: ss.filter(s => !s.dischargeAt).length, maxCensus: Math.max(0, ...census) };
+  });
+  const cap = units.reduce((a, u) => a + u.capacity, 0), pd = per.reduce((a, x) => a + x.pd, 0), disc = per.flatMap(x => x.stays.filter(s => s.dischargeAt && s.dischargeAt.slice(0, 10) >= from && s.dischargeAt.slice(0, 10) <= end));
+  return { days, N, per, total: { cap, pd, rate: cap ? pd * 100 / (cap * N) : 0, adm: per.reduce((a, x) => a + x.adm, 0), disc: disc.length, alos: disc.length ? disc.reduce((a, s) => a + losDays(s), 0) / disc.length : null,
+    long: per.reduce((a, x) => a + x.long.length, 0), stays: per.reduce((a, x) => a + x.stays.length, 0), now: per.reduce((a, x) => a + x.now, 0) } };
+}
+const occColor = r => r > 100 ? '#be123c' : r >= 85 ? '#e11d48' : r >= 70 ? '#f59e0b' : '#10b981';
+
+async function pgOccupancy() {
+  const t = today(), m0 = t.slice(0, 8) + '01';
+  const prevM = (() => { const d = parseDT(m0); d.setMonth(d.getMonth() - 1); return dayStr(d); })();
+  const fy = (() => { const d = parseDT(t); const y = d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1; return y + '-10-01'; })();
+  S.occF = S.occF || { from: m0, to: t, unit: S.user.role === 'icu' ? S.user.unit : '' };
+  const f = S.occF;
+  main().innerHTML = `
+    <div class="page-head"><div><h2>อัตราการครองเตียง ICU</h2><p class="muted">คำนวณจากผู้ป่วยทุกรายในผังเตียง (จองผ่านระบบ + รับตรง) แบบนับวันนอนเที่ยงคืน</p></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="occPrint">🖨 พิมพ์</button><button class="btn primary" id="occXls">⬇ ส่งออก Excel</button></div></div>
+    <div class="filters card rise">
+      <label class="fld"><span>ตั้งแต่วันที่</span><input type="date" id="oFrom" value="${f.from}"></label>
+      <label class="fld"><span>ถึงวันที่</span><input type="date" id="oTo" value="${f.to}"></label>
+      <label class="fld"><span>หน่วย ICU</span><select id="oUnit"><option value="">ทุกหน่วย</option>${S.units.map(u => `<option value="${u.code}" ${f.unit === u.code ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
+      <div class="tabs" style="margin:0"><button class="tab" data-r="${m0}|${t}">เดือนนี้</button><button class="tab" data-r="${prevM}|${addDays(m0, -1)}">เดือนก่อน</button><button class="tab" data-r="${addDays(t, -89)}|${t}">90 วัน</button><button class="tab" data-r="${fy}|${t}">ปีงบประมาณนี้</button></div>
+    </div>
+    <div id="occBody"><div class="empty">กำลังคำนวณ…</div></div>`;
+  const reload = () => { f.from = $('#oFrom').value; f.to = $('#oTo').value; f.unit = $('#oUnit').value; go('occupancy'); };
+  ['#oFrom', '#oTo', '#oUnit'].forEach(x => $(x).onchange = reload);
+  $$('[data-r]').forEach(b => b.onclick = () => { const [a, z] = b.dataset.r.split('|'); $('#oFrom').value = a; $('#oTo').value = z; reload(); });
+  if (f.from > f.to) { $('#occBody').innerHTML = '<div class="card empty">วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด</div>'; return; }
+  const data = await call('census', { filter: { from: f.from, to: f.to, unit: f.unit } }, { silent: true });
+  S.units = data.units;
+  const units = data.units.filter(u => !f.unit || u.code === f.unit);
+  const R = occStats(data.stays, units, f.from, f.to), T = R.total;
+  const longList = R.per.flatMap(x => x.long.map(s => Object.assign({ lim: x.u.losLimit, unitName: x.u.name, los: losDays(s) }, s))).sort((a, b) => b.los - a.los);
+  const rc = {}; longList.forEach(s => { const k = s.losReason || 'ยังไม่ระบุสาเหตุ'; rc[k] = (rc[k] || 0) + 1; });
+  const rcl = Object.entries(rc).sort((a, b) => b[1] - a[1]);
+  let i = 0;
+  const kpi = (cls, v, l, ic, suf = '', text) => `<div class="kpi ${cls} rise" ${delay(i++)}><div class="v">${text != null ? esc(text) : `<span data-count="${v}" data-suf="${suf}">0</span>`}</div><div class="l">${l}</div><span class="i">${ic}</span></div>`;
+  $('#occBody').innerHTML = `
+    <div class="kpis">
+      ${kpi('', 0, `อัตราครองเตียง (${R.N} วัน)`, '📈', '', T.rate.toFixed(1) + '%')}
+      ${kpi('blue', T.pd, 'วันนอนรวม', '🛏️')}
+      ${kpi('cyan', T.cap * R.N, 'วันเตียงทั้งหมด (เตียง×วัน)', '🧮')}
+      ${kpi('green', T.adm, 'รับเข้า ICU', '📥')}
+      ${kpi('violet', T.disc, 'ย้ายออก', '📤')}
+      ${kpi('amber', 0, 'วันนอนเฉลี่ย (ALOS)', '⏱️', '', T.alos == null ? '-' : T.alos.toFixed(1) + ' วัน')}
+      ${kpi('red', T.long, `ครองเตียงนาน (${pct(T.long, T.stays)}%)`, '⚠️')}
+      ${kpi('gray', T.now, 'ผู้ป่วยใน ICU ขณะนี้', '👥')}
+    </div>
+    <div class="card rise" style="margin-bottom:18px"><h3>อัตราครองเตียงรายหน่วย</h3>
+      <div class="occ-cards">${R.per.map((x, k) => `<div class="oc rise" ${delay(k)}><div class="ring big" style="--p:${Math.min(100, x.rate).toFixed(0)};--c:${occColor(x.rate)}"><div><b>${x.rate.toFixed(1)}%</b><small>ครองเตียง</small></div></div>
+        <div class="oi"><div class="name">${esc(x.u.name)}</div><div>${x.u.capacity} เตียง · วันนอน <b>${x.pd}</b></div><div>ALOS <b>${x.alos == null ? '-' : x.alos.toFixed(1)}</b> วัน · รับ ${x.adm} · ออก ${x.disc}</div>
+        <div class="meta"><span class="m-p">⚠️ นาน ${x.long.length}</span><span class="m-a">👥 ขณะนี้ ${x.now}</span><span class="m-g">สูงสุด ${x.maxCensus}/${x.u.capacity}</span></div></div></div>`).join('')}</div></div>
+    <div class="grid g2" style="margin-bottom:18px">
+      <div class="card rise"><h3>อัตราครองเตียง (%) เทียบเกณฑ์ 85%</h3><div class="chart-box"><canvas id="chOcc"></canvas></div></div>
+      <div class="card rise"><h3>สาเหตุการครองเตียงนาน</h3><div class="chart-box"><canvas id="chLos"></canvas></div></div>
+    </div>
+    <div class="card rise" style="margin-bottom:18px"><h3>จำนวนผู้ป่วยรายวัน (Daily census) เทียบจำนวนเตียง</h3><div class="chart-box" style="height:280px"><canvas id="chCensus"></canvas></div></div>
+    <div class="grid g2" style="margin-bottom:18px">
+      <div class="card rise"><h3>การกระจายวันนอน (LOS)</h3><div class="chart-box"><canvas id="chLosDist"></canvas></div></div>
+      <div class="card rise"><h3>📚 หลักเกณฑ์และแหล่งอ้างอิง</h3>${refHTML()}</div>
+    </div>
+    <div class="card rise"><h3>⚠️ ผู้ป่วยครองเตียงนาน (${longList.length})</h3>${longList.length ? `<div class="tbl-wrap"><table class="tbl"><tr><th>ICU</th><th>เตียง</th><th>ผู้ป่วย</th><th>HN</th><th>รับเข้า</th><th>ย้ายออก</th><th class="num">วันนอน</th><th>เกณฑ์</th><th>สาเหตุ</th><th></th></tr>
+      ${longList.map(s => `<tr><td>${esc(s.unitName)}</td><td>${esc(s.icuBed || '-')}</td><td>${esc(s.patientName)}</td><td>${esc(s.hn)}</td><td>${fmtDT(s.admitAt)}</td><td>${s.dischargeAt ? fmtDT(s.dischargeAt) : '<span class="chip st-ADMITTED">ยังอยู่</span>'}</td>
+        <td class="num"><b style="color:#be123c">${s.los}</b></td><td>≥${s.lim}</td><td>${s.losReason ? esc(losText(s)) : '<span class="chip st-PENDING">ยังไม่ระบุ</span>'}</td>
+        <td>${(S.user.role === 'admin' || (S.user.role === 'icu' && S.user.unit === s.unit)) ? `<button class="btn sm" data-los="${s.id}">📝 สาเหตุ</button>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="empty">ไม่มีผู้ป่วยครองเตียงนานในช่วงนี้ 👍</div>'}</div>`;
+  countUp(main());
+  $$('[data-los]').forEach(b => b.onclick = () => run(async () => doAction('los', await call('getBooking', { id: b.dataset.los }))));
+  $('#occXls').onclick = () => exportOcc(R, longList, f);
+  $('#occPrint').onclick = () => printOcc(R, longList, f);
+  if (!chartBase()) return;
+  const co = $('#chOcc').getContext('2d');
+  S.charts.occ = new Chart(co, { type: 'bar', plugins: [shadowPlugin],
+    data: { labels: R.per.map(x => x.u.name), datasets: [
+      { type: 'bar', label: 'อัตราครองเตียง %', suffix: '%', data: R.per.map(x => +x.rate.toFixed(1)), backgroundColor: R.per.map(x => grad(co, occColor(x.rate))), borderRadius: 8, maxBarThickness: 52, order: 2 },
+      { type: 'line', label: 'เกณฑ์ 85%', data: R.per.map(() => 85), borderColor: '#e11d48', borderDash: [6, 5], borderWidth: 2, pointRadius: 0, order: 1, vals: false }] },
+    options: { maintainAspectRatio: false, layout: { padding: { top: 22 } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, suggestedMax: 110, ticks: { callback: v => v + '%' } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } }, vals: { off: false } } } });
+  S.charts.los = new Chart($('#chLos'), { type: 'doughnut', plugins: [shadowPlugin],
+    data: { labels: rcl.length ? rcl.map(([k, v]) => `${k} · ${v} (${pct(v, longList.length)}%)`) : ['ไม่มีผู้ป่วยครองเตียงนาน'], datasets: [{ data: rcl.length ? rcl.map(x => x[1]) : [1], backgroundColor: rcl.length ? rcl.map(([k], j) => k === 'ยังไม่ระบุสาเหตุ' ? '#cbd5e1' : PALETTE[j % PALETTE.length]) : ['#e2e8f0'], borderWidth: 3, borderColor: '#fff', hoverOffset: 12 }] },
+    options: { maintainAspectRatio: false, cutout: '56%', layout: { padding: 12 }, plugins: { legend: { position: window.innerWidth < 760 ? 'bottom' : 'right', labels: { boxWidth: 10, usePointStyle: true, padding: 10, font: { size: 12 } } }, vals: { center: 'ครองเตียงนาน', empty: !rcl.length } } } });
+  const cc = $('#chCensus').getContext('2d');
+  const capLine = R.per.reduce((a, x) => a + x.u.capacity, 0);
+  const sumCensus = R.days.map((_, k) => R.per.reduce((a, x) => a + x.census[k], 0));
+  const area = cc.createLinearGradient(0, 0, 0, 260); area.addColorStop(0, 'rgba(59,130,246,.35)'); area.addColorStop(1, 'rgba(59,130,246,0)');
+  S.charts.census = new Chart(cc, { type: 'line', plugins: [shadowPlugin],
+    data: { labels: R.days.map(d => { const x = parseDT(d); return x.getDate() + '/' + (x.getMonth() + 1); }), datasets: [
+      { label: 'ผู้ป่วยในคืนนั้น', data: sumCensus, borderColor: '#2563eb', backgroundColor: area, fill: true, tension: .25, borderWidth: 3, pointRadius: 2 },
+      { label: `จำนวนเตียง (${capLine})`, data: R.days.map(() => capLine), borderColor: '#e11d48', borderDash: [6, 5], borderWidth: 2, pointRadius: 0 },
+      { label: 'ระดับ 85%', data: R.days.map(() => +(capLine * .85).toFixed(1)), borderColor: '#f59e0b', borderDash: [2, 4], borderWidth: 2, pointRadius: 0 }] },
+    options: { maintainAspectRatio: false, layout: { padding: { top: 16 } }, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 14 } }, y: { beginAtZero: true, suggestedMax: capLine + 1, ticks: { precision: 0 } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } } } } });
+  const B = [['1', 1, 1], ['2', 2, 2], ['3', 3, 3], ['4–6', 4, 6], ['7–9', 7, 9], ['10–13', 10, 13], ['≥14', 14, 1e9]];
+  const allStays = R.per.flatMap(x => x.stays);
+  const cd = $('#chLosDist').getContext('2d');
+  S.charts.losd = new Chart(cd, { type: 'bar', plugins: [shadowPlugin],
+    data: { labels: B.map(b => b[0] + ' วัน'), datasets: [{ label: 'จำนวนผู้ป่วย', data: B.map(([, lo, hi]) => allStays.filter(s => { const d = losDays(s); return d >= lo && d <= hi; }).length),
+      backgroundColor: B.map(([, lo]) => grad(cd, lo >= 10 ? '#e11d48' : lo >= 7 ? '#f59e0b' : '#8b5cf6')), borderRadius: 8, maxBarThickness: 44 }] },
+    options: { maintainAspectRatio: false, layout: { padding: { top: 20 } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grace: '12%', ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
+}
+
+function refHTML() {
+  return `<div class="refs">
+    <div class="rf"><b>สูตรอัตราครองเตียง</b> = วันนอนผู้ป่วยรวม × 100 ÷ (จำนวนเตียง × จำนวนวันในช่วง) <small>— ตามนิยามอัตราครองเตียง (Bed Occupancy) ของกระทรวงสาธารณสุข เขตสุขภาพที่ 8</small></div>
+    <div class="rf"><b>การนับวันนอน</b> นับแบบเที่ยงคืน · รับเข้าและย้ายออกวันเดียวกันนับ 1 วัน · ไม่มีวันนอนเป็น 0 · วันนอนเฉลี่ย (ALOS) คิดจากผู้ป่วยที่ย้ายออกในช่วงนั้น</div>
+    <div class="rf"><b>เกณฑ์อัตราครองเตียงสูง</b> ประมาณ 85% ถือเป็นระดับสูงสุดที่แนะนำ เพื่อลดความเสี่ยงเตียงไม่พอ <small>(OECD Health at a Glance 2025 อ้างอิง NICE 2018)</small></div>
+    <div class="rf"><b>เกณฑ์ครองเตียงนาน</b> ยังไม่มีนิยามมาตรฐานเดียว งานวิจัยใช้ตั้งแต่ &gt;48 ชม. ถึง ≥14 วัน · ระบบใช้ค่าเริ่มต้น <b>≥10 วัน</b> ตามนิยาม Persistent Critical Illness และ <b>ICU CVT &gt;48 ชม.</b> (หลังผ่าตัดหัวใจ) — ปรับรายหน่วยได้ในหน้าผังเตียง</div>
+    <ul class="rl">
+      <li><a href="https://r8way.moph.go.th/r8wayNewadmin/page/upload_file/20190318184943_การพิจารณาปรับระดับและขยายเตียง.pdf" target="_blank" rel="noopener">เขตสุขภาพที่ 8: นิยามเตียงและอัตราครองเตียง (2562)</a></li>
+      <li><a href="https://www.oecd.org/en/publications/health-at-a-glance-2025_8f9e3f98-en/full-report/hospital-beds-and-occupancy_152d839e.html" target="_blank" rel="noopener">OECD Health at a Glance 2025: Hospital beds and occupancy</a></li>
+      <li><a href="https://www.mdpi.com/2227-9032/14/9/1131" target="_blank" rel="noopener">Healthcare 2026: ICU LOS prediction review (เกณฑ์ &gt;48 ชม. ถึง ≥14 วัน)</a></li>
+      <li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10692497/" target="_blank" rel="noopener">Persistent critical illness: ICU ≥10 วัน</a></li>
+      <li><a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11887190/" target="_blank" rel="noopener">Crit Care 2025: Standardizing persistent/chronic critical illness</a></li>
+      <li><a href="https://www.pubmed.gov/30398978/" target="_blank" rel="noopener">Crit Care Med 2019: Prolonged ICU stay after cardiac surgery (&gt;48 ชม.)</a></li>
+    </ul></div>`;
+}
+
+async function exportOcc(R, longList, f) {
+  loading(true);
+  try {
+    if (!window.XLSX) await loadScript(XLSX_LIB);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX, ['หน่วย ICU', 'จำนวนเตียง', 'จำนวนวัน', 'วันเตียงทั้งหมด', 'วันนอนรวม', 'อัตราครองเตียง (%)', 'รับเข้า', 'ย้ายออก', 'ALOS (วัน)', 'เกณฑ์ครองเตียงนาน (วัน)', 'ครองเตียงนาน (ราย)', 'ผู้ป่วยสูงสุดต่อคืน'],
+      R.per.map(x => [x.u.name, x.u.capacity, R.N, x.u.capacity * R.N, x.pd, +x.rate.toFixed(2), x.adm, x.disc, x.alos == null ? '' : +x.alos.toFixed(2), x.u.losLimit, x.long.length, x.maxCensus])
+        .concat([['รวม', R.total.cap, R.N, R.total.cap * R.N, R.total.pd, +R.total.rate.toFixed(2), R.total.adm, R.total.disc, R.total.alos == null ? '' : +R.total.alos.toFixed(2), '', R.total.long, '']])), 'สรุปอัตราครองเตียง');
+    XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX, ['วันที่'].concat(R.per.map(x => x.u.name + ' (คน)'), ['รวม (คน)', 'จำนวนเตียงรวม']),
+      R.days.map((d, k) => [d].concat(R.per.map(x => x.census[k]), [R.per.reduce((a, x) => a + x.census[k], 0), R.total.cap]))), 'Census รายวัน');
+    XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX, ['ICU', 'เตียง', 'เลขที่', 'ที่มา', 'ผู้ป่วย', 'HN', 'Diagnosis', 'รับเข้า', 'ย้ายออก', 'วันนอน', 'ครองเตียงนาน', 'สาเหตุ', 'หมายเหตุ'],
+      R.per.flatMap(x => x.stays.map(s => [x.u.name, s.icuBed, s.id, s.source === 'direct' ? 'รับตรง' : 'จองผ่านระบบ', s.patientName, s.hn, s.diagnosis, s.admitAt, s.dischargeAt || 'ยังอยู่', losDays(s), losDays(s) >= x.u.losLimit ? 'ใช่' : '', losText(s), s.losNote]))), 'รายชื่อผู้ป่วย');
+    XLSX.writeFile(wb, `อัตราครองเตียง_${f.from}_${f.to}.xlsx`, { compression: true });
+    toast('⬇ ส่งออก Excel แล้ว', 'ok');
+  } catch (e) { swAlert('error', 'ส่งออกไม่สำเร็จ', esc(e.message)); } finally { loading(false); }
+}
+
+function printOcc(R, longList, f) {
+  $('#printArea').innerHTML = `<div class="rpt"><div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #6d28d9;padding-bottom:4px;margin-bottom:6px">
+    <div><h1>รายงานอัตราการครองเตียง ICU</h1><div class="sub" style="margin:0">${esc(CFG.HOSPITAL)} · ${fmtDT(f.from)} – ${fmtDT(f.to)} (${R.N} วัน)</div></div><div class="sub" style="margin:0">พิมพ์เมื่อ ${fmtDT(nowLocal())}</div></div>
+    <div class="k"><div>อัตราครองเตียงรวม<b>${R.total.rate.toFixed(1)}%</b></div><div>วันนอนรวม<b>${R.total.pd}</b></div><div>รับเข้า / ย้ายออก<b>${R.total.adm} / ${R.total.disc}</b></div><div>ALOS<b>${R.total.alos == null ? '-' : R.total.alos.toFixed(1) + ' วัน'}</b></div><div>ครองเตียงนาน<b>${R.total.long} ราย</b></div></div>
+    <table><thead><tr><th>หน่วย</th><th>เตียง</th><th>วันนอน</th><th>อัตราครองเตียง</th><th>รับเข้า</th><th>ย้ายออก</th><th>ALOS</th><th>เกณฑ์นาน</th><th>ครองเตียงนาน</th></tr></thead>
+    <tbody>${R.per.map(x => `<tr><td>${esc(x.u.name)}</td><td>${x.u.capacity}</td><td>${x.pd}</td><td><b>${x.rate.toFixed(1)}%</b></td><td>${x.adm}</td><td>${x.disc}</td><td>${x.alos == null ? '-' : x.alos.toFixed(1)}</td><td>≥${x.u.losLimit}</td><td>${x.long.length}</td></tr>`).join('')}</tbody></table>
+    <h3 style="margin:10px 0 4px;font-size:13px">ผู้ป่วยครองเตียงนาน</h3>
+    <table><thead><tr><th>ICU</th><th>เตียง</th><th>ผู้ป่วย</th><th>HN</th><th>รับเข้า</th><th>ย้ายออก</th><th>วันนอน</th><th>สาเหตุ</th></tr></thead>
+    <tbody>${longList.map(s => `<tr><td>${esc(s.unitName)}</td><td>${esc(s.icuBed)}</td><td>${esc(s.patientName)}</td><td>${esc(s.hn)}</td><td>${fmtDT(s.admitAt)}</td><td>${s.dischargeAt ? fmtDT(s.dischargeAt) : 'ยังอยู่'}</td><td>${s.los}</td><td>${esc(losText(s) || 'ยังไม่ระบุ')}</td></tr>`).join('') || '<tr><td colspan="8">ไม่มี</td></tr>'}</tbody></table>
+    <p style="font-size:10px;color:#64748b;margin-top:8px">สูตร: วันนอนรวม × 100 ÷ (จำนวนเตียง × จำนวนวัน) · นับวันนอนแบบเที่ยงคืน · เกณฑ์ครองเตียงนานตั้งรายหน่วย</p></div>`;
+  setPrintPage('landscape'); setTimeout(() => window.print(), 120);
 }
 
 /* ======================================================================
@@ -1496,7 +1809,7 @@ async function pgBeds() {
 async function pgAdmin(tab) {
   S.admTab = tab || S.admTab || 'users';
   main().innerHTML = `<div class="page-head"><div><h2>ผู้ใช้งาน & ตั้งค่า</h2><p class="muted">จัดการบัญชีหน่วยงาน เหตุผลการไม่รับ และประวัติการใช้งาน</p></div></div>
-    <div class="tabs">${[['users', '👥 บัญชีผู้ใช้'], ['reasons', '📝 เหตุผลการไม่รับ'], ['logs', '🕘 ประวัติการใช้งาน']].map(([k, t]) => `<button class="tab ${S.admTab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
+    <div class="tabs">${[['users', '👥 บัญชีผู้ใช้'], ['reasons', '📝 เหตุผลการไม่รับ'], ['losreasons', '⏳ สาเหตุครองเตียงนาน'], ['logs', '🕘 ประวัติการใช้งาน']].map(([k, t]) => `<button class="tab ${S.admTab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
     <div id="aBody"><div class="empty">กำลังโหลด…</div></div>`;
   $$('.tabs .tab').forEach(t => t.onclick = () => go('admin', t.dataset.t));
   const body = $('#aBody');
@@ -1510,6 +1823,10 @@ async function pgAdmin(tab) {
         <td><button class="btn sm" data-u="${esc(u.username)}">แก้ไข</button></td></tr>`).join('')}</table></div></div>`;
     $('#addUser').onclick = () => userDialog();
     $$('[data-u]', body).forEach(b => b.onclick = () => userDialog(users.find(u => u.username === b.dataset.u)));
+  } else if (S.admTab === 'losreasons') {
+    body.innerHTML = `<div class="card" style="max-width:580px"><h3>สาเหตุการครองเตียงนาน</h3><p class="muted">พิมพ์ 1 สาเหตุต่อ 1 บรรทัด ("อื่นๆ" พร้อมช่องระบุจะแสดงท้ายรายการเสมอ)</p>
+      <textarea id="lrsn" rows="10">${esc(S.losReasons.join('\n'))}</textarea><div class="mfoot"><button class="btn primary" id="saveLrsn">บันทึก</button></div></div>`;
+    $('#saveLrsn').onclick = () => run(async () => { S.losReasons = await call('saveLosReasons', { reasons: $('#lrsn').value.split('\n').map(s => s.trim()).filter(Boolean) }); toast('บันทึกสาเหตุแล้ว', 'ok'); go('admin', 'losreasons'); });
   } else if (S.admTab === 'reasons') {
     body.innerHTML = `<div class="card" style="max-width:580px"><h3>เหตุผลการไม่รับ / ยกเลิกการจอง</h3><p class="muted">พิมพ์ 1 เหตุผลต่อ 1 บรรทัด ("อื่นๆ" พร้อมช่องให้พิมพ์จะแสดงท้ายรายการเสมอ)</p>
       <textarea id="rsn" rows="10">${esc(S.reasons.join('\n'))}</textarea><div class="mfoot"><button class="btn primary" id="saveRsn">บันทึก</button></div></div>`;
@@ -1553,7 +1870,7 @@ function userDialog(u) {
 /* ======================================================================
    โหมดเดโม: ข้อมูลจำลอง 30 วัน (เก็บในเบราว์เซอร์ ไม่กระทบชีทจริง)
    ====================================================================== */
-const DEMO_SEEDED = 'icubed_demo_seeded_v2';
+const DEMO_SEEDED = 'icubed_demo_seeded_v4';
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function fakeSig(r, i) {
   const c = document.createElement('canvas'); c.width = 300; c.height = 90; const x = c.getContext('2d');
@@ -1607,7 +1924,38 @@ async function ensureDemoData(force) {
   list.sort((a, b) => a - b);
   // ให้มีรายการล่าสุด (รอตอบรับ/รอย้าย) ไว้ทดลองกดเสมอ
   list.slice(-6).forEach((d, k, arr) => d.setTime(now.getTime() - (arr.length - k) * ri(12, 30) * 60000));
-  const perDay = {}, occ = {};
+  const perDay = {}, recs = [];
+  const DCR = ['หายดีขึ้น', 'หายดีขึ้น', 'หายดีขึ้น', 'ต้องการเตียงสำหรับผู้ป่วยอื่น', 'ส่งต่อ (Refer)', 'เสียชีวิต'];
+  const LOSR = (I.table_('LosReasons').rows.filter(x => x.active !== 'N').map(x => x.reason)).concat(['อื่นๆ']);
+  // วันนอนจำลอง (ชั่วโมง): ส่วนใหญ่ 1–8 วัน, ราว 12% เป็นผู้ป่วยครองเตียงนาน 10–21 วัน, ICU CVT ส่วนใหญ่ 1–2 วัน
+  const pickLosH = unit => { const x = r(); const d = x < .12 ? ri(10, 21) : unit === 'CVT' ? (x < .8 ? ri(1, 2) : ri(3, 5)) : x < .55 ? ri(1, 3) : ri(4, 8); return d * 24 - ri(0, 14); };
+  const stayFields = (o, unit, ad) => {
+    const dc = addH(ad, pickLosH(unit));
+    o.admitAt = ts(ad).slice(0, 16); o.admitBy = unit.toLowerCase();
+    if (dc > now) o.status = 'ADMITTED';
+    else Object.assign(o, { status: 'DISCHARGED', dischargeAt: ts(dc).slice(0, 16), dischargeReason: pick(DCR), dischargeBy: pick(NURSES) });
+    const days = Math.max(1, Math.round((parseDT(ts(dc > now ? now : dc).slice(0, 10)) - parseDT(ts(ad).slice(0, 10))) / 864e5));
+    const lim = unit === 'CVT' ? 3 : 10;
+    if (days >= lim && r() < .8) { const lr = pick(LOSR); Object.assign(o, { losReason: lr, losReasonOther: lr === 'อื่นๆ' ? pick(['รอใส่ tracheostomy', 'รอผล culture']) : '', losNote: pick(['', 'วางแผนย้ายสัปดาห์นี้', 'ประสาน ward รับย้ายแล้ว']), losAt: ts(addH(ad, lim * 24)), losBy: unit.toLowerCase() }); }
+    return { ad, dc: dc > now ? null : dc };
+  };
+  // ผู้ป่วยรับตรง (ไม่ผ่านการจอง) และผู้ป่วยที่อยู่ก่อนเริ่มช่วงข้อมูล
+  const SRC = ['ห้องผ่าตัด (OR)', 'ห้องผ่าตัด (OR)', 'ห้องอุบัติเหตุฉุกเฉิน (ER)', 'Refer จากโรงพยาบาลอื่น', 'หอผู้ป่วยใน (ย้ายด่วน)'];
+  const makeDirect = (unit, ad, from) => {
+    const child = unit === 'PICU';
+    const o = { createdAt: ts(ad), createdBy: unit.toLowerCase(), fromWard: from, unit, priority: 'normal', source: 'direct',
+      patientName: (child ? pick(['ด.ช.', 'ด.ญ.']) + pick(['ภูมิ', 'ใบเตย', 'ต้นกล้า', 'น้ำใส', 'ข้าวหอม']) : pick(FN.slice(0, 16))) + ' ' + pick(LN),
+      age: String(child ? ri(1, 12) : ri(25, 88)), hn: String(ri(1000, 999999)).padStart(7, '0'), an: String(ri(6700000, 6799999)), bed: '',
+      diagnosis: pick(DX[unit] || ['Critical illness']), underlying: pick(UD), bookAt: ts(ad).slice(0, 16), requestDoctor: pick(DOCS),
+      summary: 'รับตรง: ' + from, formJson: '{}', plannedBed: '', responseNote: '' };
+    const st = stayFields(o, unit, ad);
+    recs.push({ o, unit, ad: st.ad, dc: st.dc, kind: 'direct' });
+  };
+  units.rows.forEach(u => {
+    const cap = +u.capacity || 8;
+    for (let k = 0; k < Math.round(cap * .85); k++) { const ad = new Date(now.getTime() - (31 + ri(0, 12)) * 864e5 - ri(0, 20) * 36e5); makeDirect(u.code, ad, 'ผู้ป่วยที่อยู่เดิม (ก่อนเริ่มใช้ระบบ)'); }
+    for (let day = 29; day >= 0; day--) for (let rep = 0; rep < 2; rep++) if (r() < (u.code === 'CVT' ? .55 : .5)) { const ad = new Date(now.getTime() - day * 864e5 - ri(1, 20) * 36e5); if (ad < now) makeDirect(u.code, ad, pick(u.code === 'CVT' ? ['ห้องผ่าตัด (OR)'] : SRC)); }
+  });
   list.forEach(created => {
     const unit = pick(bag), schema = UNIT_FORMS[unit], ageH = (now - created) / 36e5;
     const key = ts(created).slice(2, 10).replace(/-/g, ''); perDay[key] = (perDay[key] || 0) + 1;
@@ -1646,19 +1994,36 @@ async function ensureDemoData(force) {
     const resp = addH(created, .2 + r() * 3.5);
     if (['ACCEPTED', 'ADMITTED', 'DISCHARGED'].includes(st)) Object.assign(o, { respondAt: ts(resp), respondBy: icuUser, plannedBed: 'เตียง ' + ri(1, 10), responseNote: r() < .3 ? pick(['เตรียม transport ventilator', 'ส่งผล lab ล่าสุดมาด้วย', 'รอทำความสะอาดเตียง 30 นาที']) : '' });
     if (st === 'ACCEPTED' && r() < .6) o.plannedAt = ts(addH(resp, 1 + r() * 3)).slice(0, 16);
-    if (['ADMITTED', 'DISCHARGED'].includes(st)) { const ad = addH(resp, .5 + r() * 5); if (ad > now) { o.status = st = 'ACCEPTED'; } else { o.admitAt = ts(ad).slice(0, 16); o.admitBy = icuUser; } }
-    if (st === 'DISCHARGED') { const dc = addH(parseDT(o.admitAt), 24 * (1 + r() * 5)); if (dc > now) o.status = st = 'ADMITTED'; else Object.assign(o, { dischargeAt: ts(dc).slice(0, 16), dischargeReason: pick(S.dischargeReasons.length ? S.dischargeReasons : ['หายดีขึ้น', 'ต้องการเตียงสำหรับผู้ป่วยอื่น', 'ส่งต่อ (Refer)']), dischargeBy: pick(NURSES) }); }
+    let stay = null;
+    if (['ADMITTED', 'DISCHARGED'].includes(st)) { const ad = addH(resp, .5 + r() * 5); if (ad > now) { o.status = st = 'ACCEPTED'; } else { stay = stayFields(o, unit, ad); st = o.status; } }
+    o.source = 'booking';
     if (st === 'REJECTED') { const rs = r() < .15 ? 'อื่นๆ' : pick(reasons); Object.assign(o, { respondAt: ts(resp), respondBy: icuUser, reason: rs, reasonOther: rs === 'อื่นๆ' ? pick(['เตียงเต็ม ส่งต่อ รพ.ศูนย์', 'แพทย์เจ้าของไข้ขอดูอาการต่อ']) : '' }); }
     if (st === 'CANCELLED') { const rs = pick(reasons); Object.assign(o, { cancelAt: ts(addH(created, .5 + r() * 6)), cancelBy: o.createdBy, reason: rs }); }
     o.updatedAt = o.dischargeAt || o.admitAt || o.respondAt || o.cancelAt || o.createdAt;
-    if (st === 'ADMITTED') occ[unit] = (occ[unit] || 0) + 1;
-    I.insert_(bk, o);
+    recs.push({ o, unit, ad: stay && stay.ad, dc: stay && stay.dc, kind: 'booking' });
     if (r() < .8) I.insert_(sigT, { bookingId: id, field: 'requestDoctor', name: core.requestDoctor, img: pick(sigs), signedAt: o.createdAt, signedBy: o.createdBy });
     if (o.respondAt && st !== 'REJECTED') I.insert_(sigT, { bookingId: id, field: 'receiver', name: pick(NURSES), img: pick(sigs), signedAt: o.respondAt, signedBy: icuUser });
     I.insert_(logs, { time: o.createdAt, username: o.createdBy, action: 'createBooking', bookingId: id, detail: `${unit} / ${core.patientName} / HN ${core.hn}` });
     if (o.respondAt) I.insert_(logs, { time: o.respondAt, username: icuUser, action: st === 'REJECTED' ? 'reject' : 'accept', bookingId: id, detail: o.reason || o.plannedBed || '' });
   });
-  units.rows.forEach(u => { const cap = +u.capacity || 8; I.update_(units, u, { occupied: Math.min(cap, (occ[u.code] || 0) + ri(1, Math.max(1, cap - 4))), updatedAt: ts(now), updatedBy: 'demo' }); });
+  // จัดเตียงตามเวลาจริง: 1 เตียงรับผู้ป่วยได้ทีละ 1 ราย ถ้าเต็ม ใบจองนั้นกลายเป็น "ไม่รับ (เตียงเต็ม)"
+  const freeAt = {}; units.rows.forEach(u => freeAt[u.code] = Array.from({ length: +u.capacity || 8 }, () => -Infinity));
+  recs.filter(x => x.ad).sort((a, b) => a.ad - b.ad).forEach(x => {
+    const beds = freeAt[x.unit], i = beds.findIndex(t => t <= x.ad.getTime());
+    if (i < 0) {
+      if (x.kind === 'direct') { x.drop = true; return; }
+      Object.assign(x.o, { status: 'REJECTED', reason: 'อื่นๆ', reasonOther: 'เตียงเต็ม', admitAt: '', admitBy: '', dischargeAt: '', dischargeReason: '', dischargeBy: '', losReason: '', losReasonOther: '', losNote: '', losAt: '', losBy: '', plannedBed: '' });
+      return;
+    }
+    beds[i] = x.dc ? x.dc.getTime() : Infinity;
+    x.o.icuBed = String(i + 1); x.o.plannedBed = 'เตียง ' + (i + 1);
+  });
+  recs.filter(x => !x.drop).sort((a, b) => a.o.createdAt < b.o.createdAt ? -1 : 1).forEach(x => {
+    if (x.kind === 'direct') x.o.id = (() => { const key = 'AD' + x.o.createdAt.slice(2, 10).replace(/-/g, ''); perDay[key] = (perDay[key] || 0) + 1; return `${key}-${String(perDay[key]).padStart(3, '0')}`; })();
+    x.o.updatedAt = x.o.dischargeAt || x.o.admitAt || x.o.respondAt || x.o.cancelAt || x.o.createdAt;
+    I.insert_(bk, x.o);
+    if (x.kind === 'direct') I.insert_(logs, { time: x.o.createdAt, username: x.o.createdBy, action: 'directAdmit', bookingId: x.o.id, detail: `${x.unit} เตียง ${x.o.icuBed} / ${x.o.patientName}` });
+  });
   app.save();
   localStorage.setItem(DEMO_SEEDED, '1');
 }
