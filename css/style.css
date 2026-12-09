@@ -578,3 +578,4 @@ button:disabled,.btn:disabled{cursor:not-allowed!important}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #printArea .doc{width:100%}
 }
+.card{scroll-margin-top:80px}

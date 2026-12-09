@@ -238,6 +238,7 @@ function openChangePw(force) {
 /* ---------- navigation ---------- */
 const PAGES = {
   dashboard: { t: 'แดชบอร์ด', ico: '📊', fn: pgDashboard },
+  control: { t: 'Control Chart', ico: '📉', fn: async () => { await pgDashboard(); const c = $('#chControl'); if (c) setTimeout(() => c.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' }), 250); } },
   track: { t: 'ติดตามการจองของฉัน', ico: '📍', fn: pgTrack, hide: () => S.user.role === 'viewer' },
   new: { t: 'จองเตียง ICU', ico: '➕', fn: pgNew, hide: () => S.user.role === 'viewer' },
   list: { t: 'รายการจองเตียง', ico: '📋', fn: pgList, badge: true },
@@ -479,8 +480,8 @@ async function pgDashboard() {
       <div class="card rise"><h3>หน่วยงานที่ขอจองเตียง</h3><div class="tbl-wrap">${wardTable(rows)}</div></div>
     </div>`;
   countUp(main());
-  drawDashCharts(rows, f);
-  initControl(rows, f);
+  try { drawDashCharts(rows, f); } catch (e) { console.error('dashboard charts', e); }
+  try { initControl(rows, f); } catch (e) { console.error('control chart', e); $('#ccNote') && ($('#ccNote').textContent = 'แสดง Control Chart ไม่สำเร็จ: ' + e.message); }
 }
 
 /* ---------- Control Chart (c-chart: CL = c̄, UCL/LCL = c̄ ± 3√c̄) + อันดับที่จองมากที่สุด ---------- */
@@ -516,7 +517,6 @@ function drawRank(rows) {
 }
 
 function drawControl(rows, f) {
-  if (!chartBase()) return;
   const st = S.cc;
   const sub = st.scope === 'all' ? rows : st.scope.startsWith('u:') ? rows.filter(r => r.unit === st.scope.slice(2)) : rows.filter(r => r.fromWard === st.scope.slice(2));
   const scopeName = st.scope === 'all' ? 'ทุกการจอง' : st.scope.startsWith('u:') ? unitName(st.scope.slice(2)) : st.scope.slice(2);
@@ -538,7 +538,8 @@ function drawControl(rows, f) {
     .map(([l, v, c]) => `<div class="cs ${c}"><small>${l}</small><b>${v}</b></div>`).join('');
   $('#ccNote').innerHTML = `<b>${esc(scopeName)}</b> · ${st.period === 'day' ? 'รายวัน' : 'รายสัปดาห์'} ${n} ช่วง · ${outN ? `<span class="bad">⚠️ เกินขีดควบคุม ${outN} ช่วง</span>` : '<span class="ok">✅ อยู่ในขีดควบคุมทุกช่วง</span>'}${shiftN ? ` · <span class="warn">📈 สูงกว่าค่าเฉลี่ยต่อเนื่อง ≥8 ช่วง (shift) ${shiftN} จุด</span>` : ''}`;
   const col = flag.map(x => x === 'out' ? '#e11d48' : x === 'shift' ? '#f59e0b' : '#7c3aed');
-  if (S.charts.cc) S.charts.cc.destroy();
+  if (S.charts.cc) { S.charts.cc.destroy(); delete S.charts.cc; }
+  if (!chartBase()) { $('#chControl').parentElement.innerHTML = '<div class="empty">⚠️ โหลดไลบรารีกราฟไม่สำเร็จ — กด Ctrl+F5 เพื่อโหลดหน้าใหม่</div>'; return; }
   const cx = $('#chControl').getContext('2d');
   const area = cx.createLinearGradient(0, 0, 0, 300); area.addColorStop(0, 'rgba(124,58,237,.22)'); area.addColorStop(1, 'rgba(124,58,237,0)');
   const flat = (v, label, color, dash) => ({ label, data: keys.map(() => +v.toFixed(2)), borderColor: color, borderWidth: 2, borderDash: dash, pointRadius: 0, pointHoverRadius: 0, fill: false, tension: 0 });
