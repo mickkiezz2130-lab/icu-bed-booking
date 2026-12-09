@@ -2,7 +2,7 @@
 window.APP_CONFIG = {
   // วาง URL เว็บแอปจาก Google Apps Script (ลงท้ายด้วย /exec)
   // ถ้าเว้นว่าง ระบบจะทำงานใน "โหมดทดลอง" เก็บข้อมูลไว้ในเบราว์เซอร์เครื่องนี้เท่านั้น
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycbz_WZdO12HIQWM3fXb2GdhIrsIWsmn0qGyDVE8S6qXDKDZykG8r4TuF48F5dh8Uu_a9/exec',
 
   APP_NAME: 'ระบบบริหารจองเตียงผู้ป่วยใน ICU',
   HOSPITAL: 'โรงพยาบาลบุรีรัมย์',
