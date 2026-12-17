@@ -18,6 +18,21 @@ const PRIORITY = window.PRIORITY = { k: 'priority', label: 'ความเร�
 
 const MED_DRUGS = ['Adrenalin', 'Levophed (4:250) peripheral line', 'Levophed (8:250) central line', 'Dopamine', 'Dobutamine'];
 
+const ICU_INDICATIONS = [
+    'Acute respiratory failure',
+    'ARDS (ต่อ transport ventilator มา ICU ด้วย*)',
+    'Rheumato / Hemato emergency: NPSLE, catastrophic APS, TTP, Pul Hemorrhage, RPGN, SSc renal crisis',
+    'Septic shock, multiple organ failure',
+    'Multi-Lobar pneumonia',
+    'COPD with exacerbation, subcut emphysema',
+    'Post arrest with ROSC, therapeutic hypothermia',
+    'Neuro emergency: status epilepticus, EEG, plasma exchange',
+    'Endocrine emer: thyroid storm, DKA',
+    'Immunocompromised host',
+    'AKI, hyperkalemia, HD/CRRT, gm negative sepsis plan absorption',
+    'High risk patient / VIP / ญาติเจ้าหน้าที่ / คนท้อง',
+    'Levophed (4:250) peripheral line rate ≥40 ml/h หรือ (8:250) central line rate ≥20 ml/h หรือ Vasopressor ≥2 ตัวขึ้นไป'];
+
 function medicalForm(code, indCode, title, indications) {
   return {
     title, revised: 'Revised 23/11/61',
@@ -80,20 +95,10 @@ window.UNIT_FORMS = {
   },
 
   /* ---------------- MICU ---------------- */
-  MICU: medicalForm('ICU', 'MICU', 'แบบฟอร์มการจองย้ายผู้ป่วยเข้า หอผู้ป่วยวิกฤตอายุรกรรม (Medical ICU ward)', [
-    'Acute respiratory failure',
-    'ARDS (ต่อ transport ventilator มา ICU ด้วย*)',
-    'Rheumato / Hemato emergency: NPSLE, catastrophic APS, TTP, Pul Hemorrhage, RPGN, SSc renal crisis',
-    'Septic shock, multiple organ failure',
-    'Multi-Lobar pneumonia',
-    'COPD with exacerbation, subcut emphysema',
-    'Post arrest with ROSC, therapeutic hypothermia',
-    'Neuro emergency: status epilepticus, EEG, plasma exchange',
-    'Endocrine emer: thyroid storm, DKA',
-    'Immunocompromised host',
-    'AKI, hyperkalemia, HD/CRRT, gm negative sepsis plan absorption',
-    'High risk patient / VIP / ญาติเจ้าหน้าที่ / คนท้อง',
-    'Levophed (4:250) peripheral line rate ≥40 ml/h หรือ (8:250) central line rate ≥20 ml/h หรือ Vasopressor ≥2 ตัวขึ้นไป']),
+  MICU: medicalForm('ICU', 'MICU', 'แบบฟอร์มการจองย้ายผู้ป่วยเข้า หอผู้ป่วยวิกฤตอายุรกรรม (Medical ICU ward)', ICU_INDICATIONS),
+
+  /* ---------------- ICCU (ใช้แบบฟอร์มเดียวกับ ICU) ---------------- */
+  ICCU: medicalForm('ICCU', 'ICCU', 'แบบฟอร์มการจองย้ายผู้ป่วยเข้า หอผู้ป่วยวิกฤต (ICCU)', ICU_INDICATIONS),
 
   /* ---------------- MIW ---------------- */
   MIW: medicalForm('MIW', 'MIW', 'แบบฟอร์มการจองย้ายผู้ป่วยเข้า หอผู้ป่วยกึ่งวิกฤตอายุรกรรม (Medical intermediate ward)', [

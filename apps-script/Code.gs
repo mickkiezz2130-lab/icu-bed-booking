@@ -83,6 +83,7 @@ function labelToKey_(name) {
 var DEFAULT_UNITS = [
   ['CVT', 'ICU CVT', 'หอผู้ป่วยวิกฤตศัลยกรรมหัวใจและทรวงอก (ICU CVT)', 8],
   ['MICU', 'MICU', 'หอผู้ป่วยวิกฤตอายุรกรรม (Medical ICU)', 10],
+  ['ICCU', 'ICCU', 'หอผู้ป่วยวิกฤต (ICCU)', 10],
   ['MIW', 'MIW', 'หอผู้ป่วยกึ่งวิกฤตอายุรกรรม (Medical Intermediate Ward)', 10],
   ['SICU', 'SICU', 'หอผู้ป่วยวิกฤตศัลยกรรม (Surgical ICU)', 10],
   ['CCU', 'CCU', 'หอผู้ป่วยวิกฤตอายุรกรรมหัวใจ (CCU)', 8],
@@ -186,11 +187,11 @@ function setup() {
   });
 
   var units = table_('Units');
-  if (!units.rows.length) {
-    DEFAULT_UNITS.forEach(function (u) {
+  // เพิ่มหน่วยที่ยังไม่มี (เช่น ICCU) โดยไม่แตะหน่วยเดิม
+  DEFAULT_UNITS.forEach(function (u) {
+    if (!units.rows.some(function (r) { return r.code === u[0]; }))
       insert_(units, { code: u[0], name: u[1], fullName: u[2], capacity: u[3], occupied: 0, active: 'Y', updatedAt: now_(), updatedBy: 'setup' });
-    });
-  }
+  });
   units.rows.forEach(function (r) { if (!r.losLimit) update_(units, r, { losLimit: UNIT_LOS_LIMIT[r.code] || DEFAULT_LOS_LIMIT }); });
   var losR = table_('LosReasons');
   if (!losR.rows.length) DEFAULT_LOS_REASONS.forEach(function (r) { insert_(losR, { reason: r, active: 'Y' }); });
@@ -206,6 +207,13 @@ function setup() {
     });
     createUser_(users, { username: 'ward01', displayName: 'หอผู้ป่วยอายุรกรรมชาย 1', role: 'ward', unit: 'อายุรกรรมชาย 1', password: 'ward1234' });
     createUser_(users, { username: 'er', displayName: 'ห้องอุบัติเหตุฉุกเฉิน', role: 'ward', unit: 'ER', password: 'ward1234' });
+  } else {
+    // ผู้ใช้ของหน่วยที่เพิ่มใหม่
+    DEFAULT_UNITS.forEach(function (u) {
+      var un = u[0].toLowerCase();
+      if (!users.rows.some(function (r) { return r.username === un; }))
+        createUser_(users, { username: un, displayName: 'พยาบาล ' + u[1], role: 'icu', unit: u[0], password: CONFIG.DEFAULT_PASSWORD_ICU });
+    });
   }
   return 'ติดตั้งเรียบร้อย';
 }

@@ -45,7 +45,7 @@ function fmtDur(h) { if (h == null || isNaN(h)) return '-'; if (h < 1) return Ma
 function avg(a) { const v = a.filter(x => x != null && !isNaN(x) && x >= 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; }
 function pct(a, b) { return b ? Math.round(a * 100 / b) : 0; }
 function unitName(c) { const u = S.units.find(x => x.code === c); return u ? u.name : c; }
-function unitIdx(c) { return Math.max(0, S.units.findIndex(x => x.code === c)) % 6; }
+function unitIdx(c) { return Math.max(0, S.units.findIndex(x => x.code === c)) % 7; }
 function reasonText(b) { return b.reason === 'อื่นๆ' ? 'อื่นๆ: ' + (b.reasonOther || '') : (b.reason || '-') + (b.reasonOther && b.reason !== 'อื่นๆ' ? ' (' + b.reasonOther + ')' : ''); }
 function chip(st) { return `<span class="chip st-${st}">${esc(STATUS[st] ? STATUS[st].t : st)}</span>`; }
 function myUnitLabel() { return S.user.role === 'icu' ? unitName(S.user.unit) : S.user.unit; }
@@ -1543,7 +1543,7 @@ async function pgBeds() {
   main().innerHTML = `
     <div class="page-head"><div><h2>ผังเตียง ICU</h2><p class="muted">ผู้ป่วยทุกรายที่อยู่ใน ICU ขณะนี้ (ทั้งจองผ่านระบบและรับตรง) · ทั้งโรงพยาบาลใช้ ${totalOcc}/${totalCap} เตียง</p></div>
       ${staff(m.unit.code) ? `<button class="btn primary" id="directBtn">➕ รับผู้ป่วยตรง (ไม่ผ่านการจอง)</button>` : ''}</div>
-    <div class="unit-tabs">${all.map((x, i) => { const p = pct(x.unit.occupied, x.unit.capacity); return `<button class="ut ${x.unit.code === S.bedUnit ? 'on' : ''} u${i % 6}" data-u="${x.unit.code}"><b>${esc(x.unit.name)}</b><small>${x.unit.occupied}/${x.unit.capacity} · ${p}%</small></button>`; }).join('')}</div>
+    <div class="unit-tabs">${all.map((x, i) => { const p = pct(x.unit.occupied, x.unit.capacity); return `<button class="ut ${x.unit.code === S.bedUnit ? 'on' : ''} u${i % 7}" data-u="${x.unit.code}"><b>${esc(x.unit.name)}</b><small>${x.unit.occupied}/${x.unit.capacity} · ${p}%</small></button>`; }).join('')}</div>
     <div class="card rise">
       <div class="bm-head"><h3 style="margin:0">🛏️ ${esc(m.unit.fullName || m.unit.name)}</h3>
         <div class="bm-sum"><span class="c-g">ว่าง <b>${m.unit.capacity - m.unit.occupied}</b></span><span class="c-p">ใช้ <b>${m.unit.occupied}</b></span><span class="c-r">ครองเตียงนาน <b>${longN}</b></span><span class="c-w">รอย้ายเข้า <b>${m.waiting.length}</b></span></div></div>
@@ -1870,7 +1870,7 @@ function userDialog(u) {
 /* ======================================================================
    โหมดเดโม: ข้อมูลจำลอง 30 วัน (เก็บในเบราว์เซอร์ ไม่กระทบชีทจริง)
    ====================================================================== */
-const DEMO_SEEDED = 'icubed_demo_seeded_v4';
+const DEMO_SEEDED = 'icubed_demo_seeded_v6';
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function fakeSig(r, i) {
   const c = document.createElement('canvas'); c.width = 300; c.height = 90; const x = c.getContext('2d');
@@ -1903,13 +1903,13 @@ async function ensureDemoData(force) {
   const LN = ['ใจดี', 'รักไทย', 'ศรีสุข', 'บุญเรือง', 'แสงทอง', 'พันธุ์ดี', 'มั่นคง', 'สายบุรี', 'ทองคำ', 'ชัยมงคล', 'ศรีบุรีรัมย์', 'นาคสุข'];
   const DOCS = ['นพ.ธีรวัฒน์ ใจกล้า', 'พญ.กมลชนก รักษ์ดี', 'นพ.อนุชา เก่งการ', 'พญ.สุภาวดี มีสุข', 'นพ.ปกรณ์ วงศ์ใหญ่', 'พญ.ณัฐธิดา สดใส'];
   const NURSES = ['พว.อรุณี แสงจันทร์', 'พว.กาญจนา ใจงาม', 'พว.ศิริพร ทองมา', 'พว.วนิดา บุญยืน'];
-  const DX = { CVT: ['CAD s/p CABG', 'Severe AS s/p AVR', 'Aortic aneurysm s/p graft', 'Lung mass s/p lobectomy'], MICU: ['Septic shock with AKI', 'Severe pneumonia with respiratory failure', 'DKA with severe acidosis', 'Status epilepticus'],
+  const DX = { CVT: ['CAD s/p CABG', 'Severe AS s/p AVR', 'Aortic aneurysm s/p graft', 'Lung mass s/p lobectomy'], ICCU: ['Septic shock with AKI', 'ARDS on ventilator', 'Post arrest with ROSC', 'DKA with severe acidosis'], MICU: ['Septic shock with AKI', 'Severe pneumonia with respiratory failure', 'DKA with severe acidosis', 'Status epilepticus'],
     MIW: ['COPD with AE', 'Lobar pneumonia', 'Septic shock 1 organ failure', 'Asthma attack'], SICU: ['Perforated gut s/p ExLap', 'Multiple trauma', 'Severe TBI s/p craniotomy', 'Necrotizing pancreatitis'],
     CCU: ['STEMI anterior wall s/p PCI', 'NSTEMI with CHF', 'Complete heart block s/p TPM', 'Cardiogenic shock'], PICU: ['VSD s/p closure', 'Intussusception s/p reduction', 'Appendiceal abscess s/p appendectomy', 'Hydrocephalus s/p VP shunt'] };
   const UD = ['DM, HT', 'HT, DLP', 'CKD stage 3', 'COPD', '-', 'AF on warfarin'];
   const TXT = { operation: ['CABG', 'Exploratory laparotomy', 'VSD closure', 'Craniotomy', 'Lobectomy', 'AVR'], gm: ['PRC 2 U', 'PRC 1 U, FFP 2 U'], lab: ['Cr 2.1, K 5.8, Lactate 4.2', 'WBC 18,000, Hct 30%', 'pH 7.21, HCO3 10'],
     abg: ['pH 7.28 / PaCO2 50 / PaO2 60', 'pH 7.32 / PaCO2 45 / PaO2 70'], procedure: ['PCI LAD with DES', 'TPM insertion', 'CAG'], majorOp: ['Whipple operation', 'Esophagectomy'], fromUnit2: ['CCU', 'Cathlab'] };
-  const unitCodes = units.rows.map(u => u.code), w = { MICU: 5, SICU: 4, CCU: 3, CVT: 2, MIW: 3, PICU: 2 };
+  const unitCodes = units.rows.map(u => u.code), w = { MICU: 5, ICCU: 3, SICU: 4, CCU: 3, CVT: 2, MIW: 3, PICU: 2 };
   const bag = []; unitCodes.forEach(c => { for (let k = 0; k < (w[c] || 2); k++) bag.push(c); });
   const sigs = Array.from({ length: 6 }, (_, k) => fakeSig(r, k));
   const now = new Date(), list = [];
@@ -2053,7 +2053,7 @@ function setMode(mode) {
     b.onclick = () => { if (!on) setMode(b.dataset.mode); };
   });
   $('#eyeBtn').onclick = () => { const i = $('#loginForm [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; };
-  $('#quickLogin').innerHTML = [['admin', 'admin1234', '👑 ผู้ดูแลระบบ', 'q-admin'], ['micu', 'icu1234', '🏥 MICU', 'q-icu'], ['ccu', 'icu1234', '🫀 CCU', 'q-icu'], ['sicu', 'icu1234', '🩺 SICU', 'q-icu'],
+  $('#quickLogin').innerHTML = [['admin', 'admin1234', '👑 ผู้ดูแลระบบ', 'q-admin'], ['micu', 'icu1234', '🏥 MICU', 'q-icu'], ['iccu', 'icu1234', '💗 ICCU', 'q-icu'], ['ccu', 'icu1234', '🫀 CCU', 'q-icu'], ['sicu', 'icu1234', '🩺 SICU', 'q-icu'],
     ['ward01', 'ward1234', '🛏️ หอผู้ป่วย', 'q-ward'], ['er', 'ward1234', '🚑 ER', 'q-ward'], ['boss', 'view1234', '📊 ผู้บริหาร', 'q-view']]
     .map(([u, p, t, c]) => `<button type="button" class="${c}" data-u="${u}" data-p="${p}">${t}</button>`).join('') + '<button type="button" class="q-reset" id="demoReset">🔄 รีเซ็ตข้อมูล</button>';
   $$('#quickLogin [data-u]').forEach(b => b.onclick = () => { const f = $('#loginForm'); f.username.value = b.dataset.u; f.password.value = b.dataset.p; doLogin(b.dataset.u, b.dataset.p); });
