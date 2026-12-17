@@ -53,13 +53,21 @@ function myUnitLabel() { return S.user.role === 'icu' ? unitName(S.user.unit) : 
 /* ---------- การแจ้งเตือน (SweetAlert2: ป๊อปอัปกลางจอ + แจ้งเตือนมุมจอ) ---------- */
 const SW_BASE = { buttonsStyling: false, reverseButtons: true, showClass: { popup: 'swal2-show sw-in' },
   customClass: { popup: 'sw-pop', confirmButton: 'btn primary', cancelButton: 'btn', denyButton: 'btn red' } };
+// แจ้งเตือนทุกขั้นตอนเป็น SweetAlert2 ป๊อปอัปกลางจอ: สำเร็จ = ปิดเองอัตโนมัติ, ผิดพลาด/เตือน = กดตกลง
 function toast(msg, type = '') {
   if (window.Swal) {
-    return Swal.fire({ toast: true, position: 'top-end', icon: type === 'err' ? 'error' : type === 'ok' ? 'success' : type === 'warn' ? 'warning' : 'info',
-      title: msg, showConfirmButton: false, timer: type === 'err' ? 4500 : 3000, timerProgressBar: true, customClass: { popup: 'sw-toast' },
-      didOpen: t => { t.onmouseenter = Swal.stopTimer; t.onmouseleave = Swal.resumeTimer; } });
+    const icon = type === 'err' ? 'error' : type === 'ok' ? 'success' : type === 'warn' ? 'warning' : 'info';
+    const needOk = type === 'err' || type === 'warn';
+    const prev = document.activeElement;
+    const T = { error: 'ไม่สำเร็จ', warning: 'โปรดตรวจสอบ', success: 'สำเร็จ', info: 'แจ้งเพื่อทราบ' };
+    return Swal.fire(Object.assign({}, SW_BASE, {
+      icon, title: needOk ? T[icon] : esc(msg), html: needOk ? `<div style="font-size:15.5px">${esc(msg)}</div>` : undefined,
+      showConfirmButton: needOk, confirmButtonText: 'ตกลง', timer: needOk ? undefined : (type === 'ok' ? 1800 : 2600), timerProgressBar: !needOk,
+      returnFocus: false, backdrop: needOk,
+      didOpen: t => { if (!needOk) { t.onmouseenter = Swal.stopTimer; t.onmouseleave = Swal.resumeTimer; if (prev && /INPUT|TEXTAREA|SELECT/.test(prev.tagName)) prev.focus(); } }
+    }));
   }
-  const t = $('#toast'); t.textContent = msg; t.className = 'toast show ' + type;
+  const t = $('#toast'); if (!t) return alert(msg); t.textContent = msg; t.className = 'toast show ' + type;
   clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', type === 'err' ? 4800 : 3000);
 }
 function swAlert(icon, title, html, opt = {}) {
@@ -290,7 +298,12 @@ function go(page, arg) {
   $$('#sidebar .nav-item').forEach(b => b.classList.toggle('on', b.dataset.p === page));
   Object.values(S.charts).forEach(c => c.destroy()); S.charts = {};
   window.scrollTo(0, 0);
-  return run(() => PAGES[page].fn(arg));
+  // ป้องกันหน้าเดิมที่โหลดช้า (เครือข่ายช้า) เขียนทับ/แจ้ง error หลังผู้ใช้เปลี่ยนหน้าไปแล้ว
+  const seq = S.navSeq = (S.navSeq || 0) + 1;
+  return run(async () => {
+    try { return await PAGES[page].fn(arg); }
+    catch (e) { if (seq !== S.navSeq || /of null/.test(e && e.message)) { console.warn('stale page', page, e); return; } throw e; }
+  });
 }
 function updateBadge() {
   const b = $('#pendBadge'); if (!b) return;
