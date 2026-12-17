@@ -124,6 +124,9 @@ function handle_(req) {
     if (action === 'ping') return { ok: true, data: { time: now_() } };
     if (action === 'login') return { ok: true, data: login_(req) };
     var user = auth_(req.token);
+    // บัญชีที่ยังใช้รหัสผ่านชั่วคราว: ต้องเปลี่ยนรหัสก่อนจึงใช้งานส่วนอื่นได้
+    if (user.mustChange && ['init', 'changePassword', 'logout'].indexOf(action) < 0)
+      throw fail_('กรุณาเปลี่ยนรหัสผ่านชั่วคราวก่อนเริ่มใช้งาน', 'MUSTCHANGE');
     var fn = ROUTES[action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + action);
     return { ok: true, data: fn(user, req) };
@@ -150,6 +153,7 @@ var ROUTES = {
   changePassword: changePassword_,
   listUsers: listUsers_,
   saveUser: saveUser_,
+  saveUsersBulk: saveUsersBulk_,
   saveReasons: saveReasons_,
   getLogs: getLogs_,
   directAdmit: directAdmit_,
@@ -358,10 +362,9 @@ function login_(req) {
   }
   cache.remove(fk);
   var token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
-  var sess = { username: u.username, displayName: u.displayName, role: u.role, unit: u.unit };
+  var sess = { username: u.username, displayName: u.displayName, role: u.role, unit: u.unit, mustChange: u.mustChange === 'Y' };
   cache.put('S_' + token, JSON.stringify(sess), CONFIG.SESSION_SECONDS);
   log_(sess, 'login', '', '');
-  sess.mustChange = u.mustChange === 'Y';
   return { token: token, user: sess };
 }
 
@@ -400,12 +403,18 @@ function init_(u) {
 function changePassword_(u, req) {
   var np = String(req.newPassword || '');
   if (np.length < 6) throw fail_('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
+  if (np === String(req.oldPassword || '')) throw fail_('รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม');
+  if (np.toLowerCase() === String(u.username).toLowerCase() || [CONFIG.DEFAULT_PASSWORD_ICU, CONFIG.DEFAULT_PASSWORD_ADMIN, 'ward1234', '123456', '12345678'].indexOf(np) >= 0)
+    throw fail_('รหัสผ่านนี้คาดเดาง่ายเกินไป กรุณาตั้งใหม่');
   return withLock_(function () {
     var t = table_('Users');
     var me = t.rows.filter(function (r) { return r.username === u.username; })[0];
     if (!me || hash_(String(req.oldPassword || ''), me.salt) !== me.passwordHash) throw fail_('รหัสผ่านเดิมไม่ถูกต้อง');
     var salt = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
     update_(t, me, { passwordHash: hash_(np, salt), salt: salt, mustChange: 'N', updatedAt: now_() });
+    // อัปเดต session ปัจจุบันให้ใช้งานต่อได้ทันที
+    var c = CacheService.getScriptCache(), s = c.get('S_' + u.token);
+    if (s) { var o = JSON.parse(s); o.mustChange = false; c.put('S_' + u.token, JSON.stringify(o), CONFIG.SESSION_SECONDS); }
     log_(u, 'changePassword', '', '');
     return true;
   });
@@ -850,6 +859,26 @@ function saveUser_(u, req) {
       log_(u, 'updateUser', '', un + (pw ? ' (รีเซ็ตรหัสผ่าน)' : ''));
     }
     return listUsers_(u);
+  });
+}
+
+// สร้างบัญชีหลายหน่วยงานพร้อมกัน (ข้ามชื่อผู้ใช้ที่มีอยู่แล้ว) ทุกบัญชีต้องเปลี่ยนรหัสเมื่อเข้าใช้ครั้งแรก
+function saveUsersBulk_(u, req) {
+  need_(u, ['admin']);
+  var list = (req.users || []).slice(0, 200), units = listUnits_();
+  return withLock_(function () {
+    var t = table_('Users'), created = [], skipped = [];
+    list.forEach(function (d) {
+      var un = str_(d.username, 30).toLowerCase(), pw = String(d.password || ''), role = ROLES.indexOf(d.role) >= 0 ? d.role : 'ward';
+      var why = !/^[a-z0-9_.-]{3,30}$/.test(un) ? 'ชื่อผู้ใช้ไม่ถูกต้อง' : pw.length < 6 ? 'รหัสผ่านสั้นเกินไป' : !str_(d.unit) ? 'ไม่ได้ระบุหน่วยงาน'
+        : role === 'icu' && !units.some(function (x) { return x.code === d.unit; }) ? 'รหัสหน่วย ICU ไม่ถูกต้อง'
+        : t.rows.some(function (r) { return r.username === un; }) ? 'มีชื่อผู้ใช้นี้แล้ว' : '';
+      if (why) { skipped.push({ username: un || String(d.username || ''), reason: why }); return; }
+      createUser_(t, { username: un, displayName: str_(d.displayName, 80) || str_(d.unit, 80), role: role, unit: str_(d.unit, 80), password: pw });
+      created.push(un);
+    });
+    if (created.length) log_(u, 'createUser', '', 'สร้างหลายบัญชี: ' + created.join(', '));
+    return { created: created, skipped: skipped };
   });
 }
 

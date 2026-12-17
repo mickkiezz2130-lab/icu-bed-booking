@@ -164,6 +164,7 @@ async function call(action, payload, opt = {}) {
     const res = await API.call(action, payload);
     if (!res.ok) {
       if (res.code === 'AUTH' && action !== 'login') forceLogout();
+      if (res.code === 'MUSTCHANGE' && S.user && !$('#pwForm')) openChangePw(true);
       throw new Error(res.error || 'เกิดข้อผิดพลาด');
     }
     return res.data;
@@ -204,9 +205,17 @@ async function afterLogin(fresh) {
   $('#meName').textContent = d.user.displayName;
   $('#meUnit').textContent = ROLE_T[d.user.role] + ' · ' + myUnitLabel();
   buildNav();
-  go(S.user.role === 'icu' ? 'list' : S.user.role === 'ward' ? 'track' : 'dashboard');
-  if (d.user.mustChange) openChangePw(true);
-  else if (fresh) toast(`ยินดีต้อนรับ ${d.user.displayName} 👋`, 'ok');
+  const home = () => go(S.user.role === 'icu' ? 'list' : S.user.role === 'ward' ? 'track' : 'dashboard');
+  if (d.user.mustChange) {
+    main().innerHTML = `<div class="card first-login"><div class="fl-ico">🔐</div><h2>ยินดีต้อนรับ ${esc(d.user.displayName)}</h2>
+      <p class="muted">บัญชีนี้ได้รับรหัสผ่านชั่วคราวจากผู้ดูแลระบบ เพื่อความปลอดภัยของข้อมูลผู้ป่วย กรุณาตั้งรหัสผ่านใหม่ของหน่วยงานก่อนเริ่มใช้งาน</p>
+      <button class="btn primary" id="flBtn">🔑 ตั้งรหัสผ่านใหม่</button></div>`;
+    const ask = () => openChangePw(true, () => { S.user.mustChange = false; home(); startTimer(); });
+    $('#flBtn').onclick = ask; ask();
+    return;
+  }
+  home();
+  if (fresh) toast(`ยินดีต้อนรับ ${d.user.displayName} 👋`, 'ok');
   startTimer();
 }
 function forceLogout() { localStorage.removeItem(TK); S.user = null; closeModal(); showLogin(); }
@@ -217,21 +226,38 @@ $('#logoutBtn').onclick = () => run(async () => {
 $('#pwBtn').onclick = () => openChangePw(false);
 $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
 
-function openChangePw(force) {
+function pwScore(p) {
+  let sc = 0; if (p.length >= 8) sc++; if (p.length >= 12) sc++; if (/[a-z]/.test(p) && /[A-Z]/.test(p)) sc++; if (/\d/.test(p)) sc++; if (/[^A-Za-z0-9]/.test(p)) sc++;
+  return p.length < 6 ? 0 : Math.min(4, Math.max(1, sc));
+}
+function openChangePw(force, onDone) {
   const box = openModal(`
-    <div class="mhead"><div><h3>🔑 เปลี่ยนรหัสผ่าน</h3>${force ? '<p class="muted">บัญชีนี้ใช้รหัสผ่านเริ่มต้น กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน</p>' : ''}</div>${force ? '' : '<button class="icon-btn" data-close>✕</button>'}</div>
+    <div class="mhead"><div><h3>🔑 ${force ? 'ตั้งรหัสผ่านใหม่ (เข้าใช้ครั้งแรก)' : 'เปลี่ยนรหัสผ่าน'}</h3>${force ? '<p class="muted" style="margin:4px 0 0">บัญชีนี้ใช้รหัสผ่านชั่วคราวที่ผู้ดูแลระบบกำหนด ต้องตั้งรหัสผ่านใหม่ก่อนจึงจะใช้งานได้</p>' : ''}</div>${force ? '' : '<button class="icon-btn" data-close>✕</button>'}</div>
     <form id="pwForm" class="grid" style="gap:12px">
-      <label class="fld"><span>รหัสผ่านเดิม</span><input type="password" name="old" required autocomplete="current-password"></label>
-      <label class="fld"><span>รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)</span><input type="password" name="n1" minlength="6" required autocomplete="new-password"></label>
+      <label class="fld"><span>${force ? 'รหัสผ่านชั่วคราว (ที่ได้รับจากผู้ดูแลระบบ)' : 'รหัสผ่านเดิม'}</span><input type="password" name="old" required autocomplete="current-password"></label>
+      <label class="fld"><span>รหัสผ่านใหม่ (อย่างน้อย 6 ตัว แนะนำ 8 ตัวขึ้นไป ผสมตัวอักษรและตัวเลข)</span><input type="password" name="n1" minlength="6" required autocomplete="new-password"></label>
+      <div class="pw-meter"><span class="pwb"></span><span class="pwb"></span><span class="pwb"></span><span class="pwb"></span><b>ความปลอดภัย: -</b></div>
       <label class="fld"><span>ยืนยันรหัสผ่านใหม่</span><input type="password" name="n2" minlength="6" required autocomplete="new-password"></label>
-      <div class="mfoot">${force ? '' : '<button type="button" class="btn" data-close>ยกเลิก</button>'}<button class="btn primary">บันทึก</button></div>
+      <label class="pw-show"><input type="checkbox" id="pwShow"> แสดงรหัสผ่าน</label>
+      <p class="muted" style="margin:0;font-size:12.5px">💡 รหัสผ่านนี้ใช้ร่วมกันในหน่วยงาน เก็บไว้กับหัวหน้าหน่วย/ผู้ที่ได้รับมอบหมาย และอย่าใช้ชื่อผู้ใช้เป็นรหัสผ่าน</p>
+      <div class="mfoot">${force ? '<button type="button" class="btn" id="pwOut">ออกจากระบบ</button>' : '<button type="button" class="btn" data-close>ยกเลิก</button>'}<button class="btn primary">บันทึกรหัสผ่านใหม่</button></div>
     </form>`);
   $('#modal').dataset.lock = force ? '1' : '';
-  setTimeout(() => $('#pwForm [name=old]').focus(), 50);
-  $('#pwForm', box).onsubmit = e => {
-    e.preventDefault(); const f = e.target;
-    if (f.n1.value !== f.n2.value) return toast('รหัสผ่านใหม่ไม่ตรงกัน', 'err');
-    run(async () => { await call('changePassword', { oldPassword: f.old.value, newPassword: f.n1.value }); $('#modal').dataset.lock = ''; closeModal(); swAlert('success', 'เปลี่ยนรหัสผ่านเรียบร้อย', 'ครั้งต่อไปใช้รหัสผ่านใหม่ในการเข้าสู่ระบบ'); });
+  const f = $('#pwForm', box), lv = ['', 'อ่อน', 'พอใช้', 'ดี', 'แข็งแรง'], col = ['#cbd5e1', '#ef4444', '#f59e0b', '#22c55e', '#0d9488'];
+  f.n1.oninput = () => { const sc = pwScore(f.n1.value); $$('.pw-meter .pwb', box).forEach((x, k) => x.style.setProperty('background', k < sc ? col[sc] : '#e2e8f0', 'important')); $('.pw-meter b', box).textContent = 'ความปลอดภัย: ' + (lv[sc] || 'สั้นเกินไป'); };
+  $('#pwShow', box).onchange = e => ['old', 'n1', 'n2'].forEach(n => f[n].type = e.target.checked ? 'text' : 'password');
+  if (force) $('#pwOut', box).onclick = () => { $('#modal').dataset.lock = ''; run(async () => { try { await call('logout', {}, { silent: true }); } catch (e) { } forceLogout(); }); };
+  setTimeout(() => f.old.focus(), 50);
+  f.onsubmit = e => {
+    e.preventDefault();
+    if (f.n1.value !== f.n2.value) return toast('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน', 'err');
+    if (f.n1.value === f.old.value) return toast('รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิม', 'err');
+    run(async () => {
+      await call('changePassword', { oldPassword: f.old.value, newPassword: f.n1.value });
+      $('#modal').dataset.lock = ''; closeModal();
+      await swAlert('success', 'ตั้งรหัสผ่านใหม่เรียบร้อย', 'ครั้งต่อไปให้เข้าสู่ระบบด้วยรหัสผ่านใหม่นี้');
+      if (onDone) onDone();
+    });
   };
 }
 
@@ -1815,13 +1841,15 @@ async function pgAdmin(tab) {
   const body = $('#aBody');
   if (S.admTab === 'users') {
     const users = await call('listUsers', {}, { silent: true });
-    body.innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap"><h3 style="margin:0">บัญชีผู้ใช้ (${users.length})</h3><button class="btn primary" id="addUser">➕ เพิ่มผู้ใช้</button></div>
+    body.innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap"><h3 style="margin:0">บัญชีผู้ใช้ (${users.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="bulkUser">📥 เพิ่มหลายหน่วยงาน</button><button class="btn primary" id="addUser">➕ เพิ่มผู้ใช้</button></div></div>
+      <div class="howto"><b>🔐 ขั้นตอนเปิดบัญชีให้หน่วยงาน</b><ol><li>กด <b>เพิ่มผู้ใช้</b> หรือ <b>เพิ่มหลายหน่วยงาน</b> ระบบสุ่มรหัสผ่านชั่วคราวให้</li><li>พิมพ์/คัดลอก <b>ใบแจ้งบัญชีผู้ใช้</b> ส่งให้หัวหน้าหน่วย (รหัสชั่วคราวแสดงครั้งเดียว)</li><li>หัวหน้าหน่วยเข้าระบบครั้งแรก ระบบบังคับให้ตั้งรหัสผ่านใหม่เอง</li><li>ลืมรหัส → กด <b>แก้ไข</b> แล้ว <b>รีเซ็ตรหัสผ่าน</b> ระบบออกรหัสชั่วคราวใหม่</li></ol></div>
       <p class="muted" style="margin-top:0">• <b>หอผู้ป่วย/หน่วยงาน</b> = กรอกใบจองและติดตามสถานะ &nbsp;• <b>หน่วย ICU</b> = ตอบรับ/ไม่รับการจองของหน่วยตนเอง &nbsp;• <b>ผู้บริหาร</b> = ดูข้อมูลทุกหน่วย</p>
       <div class="tbl-wrap"><table class="tbl"><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th>หน่วยงาน</th><th>สถานะ</th><th></th></tr>
       ${users.map(u => `<tr><td><code>${esc(u.username)}</code></td><td>${esc(u.displayName)}</td><td>${ROLE_T[u.role] || u.role}</td><td>${esc(u.role === 'icu' ? unitName(u.unit) : u.unit)}</td>
-        <td>${u.active === 'Y' ? '<span class="chip st-ADMITTED">ใช้งาน</span>' : '<span class="chip st-CANCELLED">ปิด</span>'}${u.mustChange === 'Y' ? ' <span class="chip st-PENDING">รหัสเริ่มต้น</span>' : ''}</td>
+        <td>${u.active === 'Y' ? '<span class="chip st-ADMITTED">ใช้งาน</span>' : '<span class="chip st-CANCELLED">ปิด</span>'}${u.mustChange === 'Y' ? ' <span class="chip st-PENDING">รอตั้งรหัสใหม่</span>' : ' <span class="chip st-ACCEPTED">ตั้งรหัสแล้ว</span>'}</td>
         <td><button class="btn sm" data-u="${esc(u.username)}">แก้ไข</button></td></tr>`).join('')}</table></div></div>`;
     $('#addUser').onclick = () => userDialog();
+    $('#bulkUser').onclick = () => bulkUserDialog(users);
     $$('[data-u]', body).forEach(b => b.onclick = () => userDialog(users.find(u => u.username === b.dataset.u)));
   } else if (S.admTab === 'losreasons') {
     body.innerHTML = `<div class="card" style="max-width:580px"><h3>สาเหตุการครองเตียงนาน</h3><p class="muted">พิมพ์ 1 สาเหตุต่อ 1 บรรทัด ("อื่นๆ" พร้อมช่องระบุจะแสดงท้ายรายการเสมอ)</p>
@@ -1839,6 +1867,64 @@ async function pgAdmin(tab) {
   }
 }
 
+/* -- รหัสผ่านชั่วคราว + ใบแจ้งบัญชีผู้ใช้ -- */
+function genPw() {
+  const A = 'abcdefghjkmnpqrstuvwxyz', D = '23456789', all = A + A.toUpperCase() + D, rnd = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+  let p = A[rnd(A.length)] + A.toUpperCase()[rnd(A.length)] + D[rnd(D.length)] + D[rnd(D.length)];
+  while (p.length < 8) p += all[rnd(all.length)];
+  return p.split('').sort(() => rnd(3) - 1).join('');
+}
+const appLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
+function slipText(a) {
+  return `ระบบบริหารจองเตียงผู้ป่วยใน ICU — ${CFG.HOSPITAL}\nหน่วยงาน: ${a.unit}\nลิงก์เข้าระบบ: ${appLink()}\nชื่อผู้ใช้: ${a.username}\nรหัสผ่านชั่วคราว: ${a.password}\n* เข้าระบบครั้งแรก ระบบจะให้ตั้งรหัสผ่านใหม่ของหน่วยงานเอง`;
+}
+function credSlips(list, title) {
+  const card = a => `<div class="slip"><div class="slip-h">🛏️ ระบบบริหารจองเตียงผู้ป่วยใน ICU<small>${esc(CFG.HOSPITAL)} · ใบแจ้งบัญชีผู้ใช้</small></div>
+    <div class="slip-b"><div><span>หน่วยงาน</span><b>${esc(a.unit)}</b></div><div><span>ลิงก์เข้าระบบ</span><b class="lnk">${esc(appLink())}</b></div>
+    <div><span>ชื่อผู้ใช้</span><b class="mono">${esc(a.username)}</b></div><div><span>รหัสผ่านชั่วคราว</span><b class="mono pw">${esc(a.password)}</b></div></div>
+    <ol class="slip-s"><li>เปิดลิงก์ → เลือก "ใช้งานจริง" → กรอกชื่อผู้ใช้และรหัสผ่านชั่วคราว</li><li>ระบบจะให้ตั้งรหัสผ่านใหม่ของหน่วยงานทันที</li><li>เก็บรหัสผ่านใหม่ไว้กับหัวหน้าหน่วย ห้ามเปิดเผยนอกหน่วยงาน</li></ol></div>`;
+  const box = openModal(`<div class="mhead"><div><h3>🎫 ใบแจ้งบัญชีผู้ใช้ — ${esc(title)} (${list.length})</h3><p class="muted" style="margin:4px 0 0">⚠️ รหัสผ่านชั่วคราวแสดงเพียงครั้งนี้ ให้พิมพ์หรือคัดลอกเก็บไว้ก่อนปิดหน้าต่าง</p></div><button class="icon-btn" data-close>✕</button></div>
+    <div class="slips">${list.map(card).join('')}</div>
+    <div class="mfoot"><button class="btn" id="slipCopy">📋 คัดลอกข้อความ</button><button class="btn" id="slipXls">⬇️ Excel</button><button class="btn primary" id="slipPrint">🖨 พิมพ์ใบแจ้ง</button></div>`, 'wide');
+  $('#slipCopy', box).onclick = async () => { const t = list.map(slipText).join('\n\n----------\n\n'); try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว ส่งให้หัวหน้าหน่วยทาง Line/อีเมลได้', 'ok'); } catch (e) { swAlert('info', 'คัดลอกข้อความนี้', `<textarea style="width:100%;height:220px">${esc(t)}</textarea>`); } };
+  $('#slipXls', box).onclick = () => run(async () => {
+    if (!window.XLSX) await loadScript(XLSX_LIB);
+    const ws = XLSX.utils.aoa_to_sheet([['หน่วยงาน', 'ชื่อผู้ใช้', 'รหัสผ่านชั่วคราว', 'ลิงก์เข้าระบบ'], ...list.map(a => [a.unit, a.username, a.password, appLink()])]);
+    ws['!cols'] = [{ wch: 30 }, { wch: 16 }, { wch: 18 }, { wch: 50 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'บัญชีผู้ใช้'); XLSX.writeFile(wb, `บัญชีผู้ใช้_${dayStr(new Date())}.xlsx`);
+  });
+  $('#slipPrint', box).onclick = () => {
+    const w = window.open('', '_blank'); if (!w) return toast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์', 'err');
+    const css = [...document.querySelectorAll('link[rel=stylesheet]')].map(l => `<link rel="stylesheet" href="${l.href}">`).join('');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>ใบแจ้งบัญชีผู้ใช้</title>${css}<style>body{background:#fff;padding:12mm}.slips{display:grid;grid-template-columns:1fr 1fr;gap:8mm}.slip{break-inside:avoid}@page{size:A4;margin:8mm}</style></head><body class="print-slips"><div class="slips">${list.map(card).join('')}</div><script>setTimeout(()=>print(),600)<\/script></body></html>`);
+    w.document.close();
+  };
+}
+function bulkUserDialog(existing) {
+  const box = openModal(`<div class="mhead"><h3>📥 เพิ่มบัญชีหลายหน่วยงาน</h3><button class="icon-btn" data-close>✕</button></div>
+    <p class="muted" style="margin-top:0">พิมพ์ 1 หน่วยงานต่อ 1 บรรทัด รูปแบบ <code>ชื่อผู้ใช้, ชื่อหน่วยงาน</code> เช่น <code>med1, อายุรกรรมชาย 1</code> — บัญชีเป็นสิทธิ์ "หอผู้ป่วย/หน่วยงาน" และสุ่มรหัสผ่านชั่วคราวให้อัตโนมัติ</p>
+    <textarea id="bulkTxt" rows="9" placeholder="med1, อายุรกรรมชาย 1&#10;med2, อายุรกรรมหญิง 1&#10;sur1, ศัลยกรรมชาย 1&#10;or01, ห้องผ่าตัด&#10;cathlab, ห้องสวนหัวใจ"></textarea>
+    <div id="bulkPrev" class="muted" style="margin:8px 0"></div>
+    <div class="mfoot"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary" id="bulkGo">สร้างบัญชี</button></div>`);
+  const have = new Set(existing.map(u => u.username));
+  const parse = () => $('#bulkTxt', box).value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const [a, ...b] = l.split(/[,\t|]/); const username = (a || '').trim().toLowerCase(), unit = b.join(',').trim();
+    const bad = !/^[a-z0-9_.-]{3,30}$/.test(username) ? 'ชื่อผู้ใช้ต้องเป็น a-z 0-9 ยาว 3–30' : !unit ? 'ไม่มีชื่อหน่วยงาน' : have.has(username) ? 'มีอยู่แล้ว' : '';
+    return { username, unit, displayName: unit, role: 'ward', bad };
+  });
+  const prev = () => { const L = parse(), ok = L.filter(x => !x.bad); $('#bulkPrev', box).innerHTML = L.length ? `พร้อมสร้าง <b>${ok.length}</b> บัญชี${L.length - ok.length ? ` · ข้าม ${L.length - ok.length}: ` + L.filter(x => x.bad).map(x => `<code>${esc(x.username || '?')}</code> (${x.bad})`).join(', ') : ''}` : ''; };
+  $('#bulkTxt', box).oninput = prev;
+  $('#bulkGo', box).onclick = () => run(async () => {
+    const ok = parse().filter(x => !x.bad); if (!ok.length) return toast('ยังไม่มีรายการที่สร้างได้', 'err');
+    ok.forEach(x => x.password = genPw());
+    const r = await call('saveUsersBulk', { users: ok.map(({ bad, ...x }) => x) });
+    closeModal(); await go('admin', 'users');
+    const made = ok.filter(x => r.created.includes(x.username));
+    if (r.skipped.length) toast('ข้าม ' + r.skipped.map(x => x.username + ' (' + x.reason + ')').join(', '), 'err');
+    if (made.length) credSlips(made, 'บัญชีใหม่');
+  });
+}
+
 function userDialog(u) {
   const isNew = !u; u = u || { role: 'ward', active: 'Y' };
   const box = openModal(`<div class="mhead"><h3>${isNew ? '➕ เพิ่มผู้ใช้' : '✎ แก้ไขผู้ใช้ ' + esc(u.username)}</h3><button class="icon-btn" data-close>✕</button></div>
@@ -1847,7 +1933,7 @@ function userDialog(u) {
       <label class="fld"><span>ชื่อที่แสดง</span><input name="displayName" value="${esc(u.displayName || '')}"></label>
       <label class="fld"><span>สิทธิ์</span><select name="role">${Object.entries(ROLE_T).map(([k, t]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="fld" id="unitWrap"><span>หน่วยงาน</span><input name="unit" value="${esc(u.unit || '')}" placeholder="เช่น อายุรกรรมชาย 1"></label>
-      <label class="fld"><span>${isNew ? 'รหัสผ่าน' : 'รีเซ็ตรหัสผ่าน (เว้นว่าง = ไม่เปลี่ยน)'}</span><input name="password" type="text" autocomplete="off" ${isNew ? 'required minlength="6"' : ''}></label>
+      <label class="fld"><span>${isNew ? 'รหัสผ่านชั่วคราว' : 'รีเซ็ตรหัสผ่าน (เว้นว่าง = ไม่เปลี่ยน)'}</span><div style="display:flex;gap:6px"><input name="password" type="text" autocomplete="off" ${isNew ? 'required minlength="6"' : ''} value="${isNew ? genPw() : ''}" style="flex:1"><button type="button" class="btn sm" id="genPw" title="สุ่มรหัสใหม่">🎲 สุ่ม</button></div></label>
       <label class="fld"><span>สถานะ</span><select name="active"><option value="Y" ${u.active === 'Y' ? 'selected' : ''}>ใช้งาน</option><option value="N" ${u.active === 'N' ? 'selected' : ''}>ปิดการใช้งาน</option></select></label>
       <div class="mfoot" style="grid-column:1/-1"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">บันทึก</button></div>
     </form>`);
@@ -1858,11 +1944,14 @@ function userDialog(u) {
     else if (f.unit.tagName === 'SELECT' || f.role.value === 'admin' || f.role.value === 'viewer') w.innerHTML = `<span>หน่วยงาน</span><input name="unit" value="${esc(f.role.value === 'admin' ? 'ADMIN' : f.role.value === 'viewer' ? (cur && !S.units.some(x => x.code === cur) && cur !== 'ADMIN' ? cur : 'ผู้บริหาร') : (S.units.some(x => x.code === cur) || cur === 'ADMIN' ? '' : cur))}" placeholder="เช่น อายุรกรรมชาย 1">`;
   };
   f.role.onchange = syncUnit; syncUnit();
+  $('#genPw', box).onclick = () => { f.password.value = genPw(); };
   f.onsubmit = e => {
     e.preventDefault();
     run(async () => {
-      await call('saveUser', { data: { username: f.username.value, displayName: f.displayName.value, role: f.role.value, unit: f.unit.value, password: f.password.value, active: f.active.value } });
-      closeModal(); toast('บันทึกผู้ใช้แล้ว', 'ok'); go('admin', 'users');
+      const data = { username: f.username.value.trim().toLowerCase(), displayName: f.displayName.value.trim(), role: f.role.value, unit: f.unit.value, password: f.password.value.trim(), active: f.active.value };
+      await call('saveUser', { data });
+      closeModal(); toast('บันทึกผู้ใช้แล้ว', 'ok'); await go('admin', 'users');
+      if (data.password) credSlips([{ username: data.username, password: data.password, displayName: data.displayName || data.username, unit: data.role === 'icu' ? unitName(data.unit) : data.unit, role: data.role }], isNew ? 'บัญชีใหม่' : 'รีเซ็ตรหัสผ่าน');
     });
   };
 }
